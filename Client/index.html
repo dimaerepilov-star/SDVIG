@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101416">
+  <title>Сдвиг · Промзона № 17</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/armory.css">
+  <link rel="stylesheet" href="/sorting.css">
+  <link rel="stylesheet" href="/outing.css">
+  <link rel="stylesheet" href="/yard17.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="station" hidden>
+    <header>
+      <div class="brand" aria-label="Сдвиг">
+        <img src="/logo.svg" alt="">
+        <svg viewBox="0 0 143 26" fill="currentColor" aria-hidden="true">
+          <path d="M25 1H5L1 5V21L5 25H25V19H8V7H25Z"/>
+          <path fill-rule="evenodd" d="M28 20H31L35 1H55V20H58V26H51V24H35V26H28ZM38 19H48V7H41Z"/>
+          <path fill-rule="evenodd" d="M62 1H83L87 5V11L84 13L87 15V21L83 25H62ZM69 6V10H80V6ZM69 16V20H80V16Z"/>
+          <path d="M91 1H98V15L110 1H117V25H110V11L98 25H91ZM122 1H143V7H129V25H122Z"/>
+        </svg>
+      </div>
+      <nav aria-label="База">
+        <button data-tab="rig" class="active"><i data-icon="rig"></i>Оружейная</button>
+        <button data-tab="bench"><i data-icon="bench"></i>Рюкзак</button>
+        <button data-tab="jobs"><i data-icon="map"></i>Вылазки</button>
+        <button data-tab="skills"><i data-icon="skills"></i>Развитие<span id="points"></span></button>
+      </nav>
+      <div class="utils">
+        <button class="icon" id="sound" data-action="sound" title="Звук" aria-label="Звук"></button>
+        <button class="icon" data-action="help" title="Как играть" aria-label="Как играть"><i data-icon="help"></i></button>
+        <button id="profile" data-action="profile"><span class="online"></span><span id="name"></span><i data-icon="down"></i></button>
+      </div>
+    </header>
+    <main id="rig" class="view">
+      <aside class="rig-list">
+        <div class="row heading" id="slot-heading"></div>
+        <div id="slot-list"></div>
+        <div id="fit-note" hidden></div>
+        <button class="muted-button" data-action="library"><i data-icon="plans"></i>Чертежи<span id="rig-plans"></span></button>
+      </aside>
+      <section id="rig-stage" aria-label="Осмотреть сборку">
+        <div class="rig-top">
+          <div><h1 id="rig-title"></h1><p id="rig-type"></p></div>
+          <div class="row">
+            <button data-rig="labels" aria-pressed="true" id="toggle-pins"><i data-icon="nodes"></i>Слоты</button>
+            <button class="icon" data-rig="undo" title="Отмена действия" aria-label="Отменить изменение"><i data-icon="undo"></i></button>
+            <button class="icon" data-rig="reset-camera" title="Вернуть ракурс" aria-label="Вернуть ракурс"><i data-icon="view"></i></button>
+          </div>
+        </div>
+        <svg id="leaders" aria-hidden="true"></svg>
+        <div id="pins"></div>
+        <div class="stage-foot">
+          <span><i data-icon="orbit"></i>Вращать</span>
+          <span><i data-icon="zoom"></i>Масштаб</span>
+          <span><i data-icon="nodes"></i>Выберите слот</span>
+        </div>
+      </section>
+      <aside class="rig-specs">
+        <div class="row heading"><h2>Параметры</h2><button class="icon" id="rig-save" data-action="save" aria-label="Сохранить чертёж" title="Сохранить чертёж"><i data-icon="save"></i></button></div>
+        <div id="rig-stats"></div>
+        <div id="finish"></div>
+        <div class="fill"></div>
+        <div id="rig-status"></div>
+        <div id="rig-buttons"></div>
+      </aside>
+    </main>
+    <main id="bench" class="view" hidden>
+      <aside class="catalog">
+        <div class="row heading"><h2>Снаряжение</h2><span id="slots"></span></div>
+        <div id="modules"></div>
+        <button class="muted-button" data-action="library"><i data-icon="plans"></i>Чертежи<span id="plan-count"></span></button>
+      </aside>
+
+      <section id="stage" aria-label="Трёхмерная сборка">
+        <canvas id="surface"></canvas>
+        <svg id="wires" aria-hidden="true"></svg>
+        <div id="peers"></div>
+        <div id="marker" hidden><span id="part-label"></span></div>
+        <div class="stage-head">
+          <span class="live"><i data-icon="crew"></i>Стол снаряжения</span>
+          <div class="row">
+            <button data-action="wires" id="toggle-wires" aria-pressed="false" title="Показать крепления предметов"><i data-icon="skills"></i>Связи</button>
+            <button class="icon" data-action="undo" id="undo" title="Отменить последнее изменение" aria-label="Отменить"><i data-icon="undo"></i></button>
+            <button class="icon" data-action="view" title="Вернуть ракурс" aria-label="Вернуть ракурс"><i data-icon="view"></i></button>
+          </div>
+        </div>
+        <div id="tools" class="controls" hidden></div>
+        <div class="stage-foot">
+          <span><i data-icon="drag"></i>Перенести предмет</span>
+          <span><i data-icon="orbit"></i>Вращать за фон</span>
+          <span><i data-icon="zoom"></i>Масштаб</span>
+        </div>
+      </section>
+
+      <aside class="stats">
+        <div class="row heading"><h2>Рюкзак</h2><button class="icon" data-action="save" title="Сохранить чертёж" aria-label="Сохранить чертёж"><i data-icon="save"></i></button></div>
+        <div id="stats"></div>
+        <button id="bonds" data-action="bonds"></button>
+        <div class="fill"></div>
+        <div id="equipped"></div>
+        <button id="equip" data-action="equip" class="primary"></button>
+        <button class="muted-button" data-action="range"><i data-icon="target"></i>На полигон</button>
+      </aside>
+    </main>
+    <main id="jobs" class="view scroll" hidden></main>
+    <main id="skills" class="view scroll" hidden></main>
+    <footer>
+      <button data-action="crew" class="row crew"><i data-icon="crew"></i><b id="crew-count"></b><span id="crew-label"></span><i data-icon="up"></i></button>
+      <div class="fill"></div>
+      <button data-action="base" class="row base"><i data-icon="base"></i><span id="base-level"></span><span class="divider"></span><i data-icon="alloy"></i><b id="alloy"></b></button>
+    </footer>
+  </div>
+
+  <section id="field" hidden>
+    <canvas id="hud"></canvas>
+    <div id="yard17" hidden>
+      <div id="yard17-markers" aria-hidden="true"></div>
+      <section class="yard17-panel" aria-label="Осмотр двора">
+        <h2>Двор 17</h2>
+        <p id="yard17-progress" role="status"></p>
+        <ul id="yard17-points"></ul>
+      </section>
+      <section class="yard17-panel yard17-team" aria-label="Смена">
+        <h3 id="yard17-team-count"></h3>
+        <ul id="yard17-members"></ul>
+      </section>
+      <p id="yard17-prompt" class="yard17-prompt" hidden></p>
+      <p class="yard17-keys"><kbd>WASD</kbd> ходьба <kbd>Shift</kbd> бег <kbd>F</kbd> махнуть <kbd>Esc</kbd> пауза</p>
+    </div>
+    <div id="pause" hidden>
+      <div class="panel">
+        <h1 id="where"></h1>
+        <p id="objective"></p>
+        <div id="keys"></div>
+        <label id="volume-label" for="volume">Громкость<input id="volume" type="range" min="0" max="100" step="1"><output id="volume-value" for="volume"></output></label>
+        <button class="primary" data-action="play">Продолжить</button>
+        <button class="muted-button" data-action="return" id="escape"></button>
+      </div>
+    </div>
+  </section>
+  <div id="notices" role="status" aria-live="polite"></div>
+  <dialog id="dialog"></dialog>
+  <dialog id="bag" aria-labelledby="bag-title"></dialog>
+  <dialog id="sorting" aria-labelledby="sorting-title"></dialog>
+  <section id="loading"><img src="/logo.svg" alt=""><h1>Подключение к смене</h1><p>Ждём ответ сервера…</p></section>
+  <noscript>Включите JavaScript, чтобы войти в игру.</noscript>
+</body>
+</html>

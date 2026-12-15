@@ -1,0 +1,96 @@
+namespace Sdvig;
+
+// Contract ids share the world counter with sectors. A stale UI action cannot
+// accidentally accept the next delivery after the old one has paid out.
+public sealed record DistrictJob(int Id,string Goal,int Region,int Required,int Reward)
+{
+    public int Count {get;set;}
+    public HashSet<int> Contributors {get;set;}=[];
+}
+
+public static class DistrictJobs
+{
+    static readonly string[] Items=["wire","bolts","cloth"];
+    static readonly string[] Previous=["relay","drone","sorting"];
+
+    public static void Migrate(World w)
+    {
+        if(w.Rules==null || w.Jobs!=null)return;
+        var jobs=new List<DistrictJob>();
+        foreach(var m in w.Maps.Values.Where(m=>m.Id>0 && m.Region==0 && !m.Complete).OrderBy(m=>m.Id).ToArray())
+        {
+            int slot=Array.IndexOf(Previous,m.Goal);
+            if(slot<0)throw new InvalidDataException("Неизвестный контракт при переносе.");
+            jobs.Add(new(m.Id,Items[slot],slot+1,m.Required,m.Reward)
+            {
+                Count=m.Count,Contributors=[..m.Contributors]
+            });
+            // An old raid may still be occupied, including by a disconnected player.
+            // Let them take their gear out. The last exit retires the sector.
+            if(!w.Players.Values.Any(p=>p.Zone==m.Id))w.Maps.Remove(m.Id);
+        }
+        w.Jobs=jobs.ToArray();
+        foreach(var m in w.Maps.Values.Where(m=>m.Region>0 && m.Caches!=null))
+            MarkSupplies(m);
+        if(!Valid(w))throw new InvalidDataException("Не удалось перенести задания районов.");
+        w.Changed=true;
+    }
+
+    public static bool Valid(World w)=>w.Rules!=null && w.Jobs is {Length:3} jobs &&
+        jobs.All(j=>j!=null && j.Id>0 && j.Id<w.NextMap && Routes.Known(j.Region) &&
+            j.Required>0 && j.Count>=0 && j.Count<j.Required && j.Reward>=0 &&
+            j.Contributors!=null && j.Contributors.IsSubsetOf(w.Players.Values.Select(p=>p.Id)) &&
+            (!w.Maps.TryGetValue(j.Id,out var map) || map.Region==0 && w.Players.Values.Any(p=>p.Zone==j.Id))) &&
+        jobs.Select(j=>j.Id).Distinct().Count()==jobs.Length && Items.All(k=>jobs.Any(j=>j.Goal==k));
+
+    public static string? Accept(World w,Player p,int id)
+    {
+        if(w.Jobs==null || !w.Jobs.Any(j=>j.Id==id))return "Это задание уже завершено.";
+        if(!p.Accepted.Contains(id)){p.Accepted.Add(id);w.Changed=true;}
+        return null;
+    }
+
+    public static object Board(World w,Player p)=>w.Jobs!.Select(j=>new
+    {
+        j.Id,j.Goal,j.Region,j.Required,j.Reward,j.Count,participated=j.Contributors.Contains(p.Id),
+        members=w.Players.Values.Count(q=>q.Accepted.Contains(j.Id))
+    });
+
+    // Stamp at generation only. Depositing an item from home never gives it an origin.
+    public static Find Supply(Find item,int origin)=>Items.Contains(item.Key)?item with {Origin=origin}:item;
+
+    public static void MarkSupplies(Sector m)
+    {
+        foreach(var bin in m.Caches!)
+        {
+            if(bin.Kind is not ("cabinet" or "airdrop"))continue;
+            for(int i=bin.Discovered;i<bin.Items.Count;i++)
+            {
+                var item=bin.Items[i];
+                if(item.Owner==0 && !item.Brought)
+                    bin.Items[i]=Supply(item,m.Region);
+            }
+        }
+    }
+
+    public static void Evacuated(World w,Player p,int region)
+    {
+        if(w.Jobs==null || p.Grid==null || !Routes.Known(region))return;
+        for(int i=0;i<w.Jobs.Length;i++)
+        {
+            var j=w.Jobs[i];
+            if(!p.Accepted.Contains(j.Id))continue;
+            int delivered=p.Grid.Items.Where(t=>t.Key==j.Goal && t.Origin==j.Region &&
+                !t.Issued && !t.Brought && t.Owner==0).Sum(t=>t.Qty);
+            if(delivered==0)continue;
+            j.Count=Math.Min(j.Required,j.Count+delivered);
+            j.Contributors.Add(p.Id);
+            w.Changed=true;
+            if(j.Count<j.Required)continue;
+            var participants=w.Players.Values.Where(q=>q.Accepted.Contains(j.Id)).Select(q=>q.Id).ToHashSet();
+            w.RewardContract(j.Id,Previous[Array.IndexOf(Items,j.Goal)],j.Reward,participants);
+            int next=j.Region%Routes.All.Length+1;
+            w.Jobs[i]=new(w.NextMap++,j.Goal,next,j.Required,j.Reward);
+        }
+    }
+}

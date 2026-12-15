@@ -1,0 +1,17 @@
+bin/
+obj/
+Data/
+.local/
+artifacts/
+.vs/
+*.user
+Play/
+.codex-attachments/
+__pycache__/
+*.pyc
+/Beta-Preview.html
+.env
+.env.*
+*.pfx
+*.pem
+*.key
