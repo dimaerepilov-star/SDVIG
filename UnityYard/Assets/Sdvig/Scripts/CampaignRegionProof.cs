@@ -2,11 +2,115 @@ using System;
 using UnityEngine;
 using System.Collections;
 using System.Linq;
+using System.IO;
 
 namespace Sdvig.Yard
 {
     public sealed partial class YardCoop
     {
+        IEnumerator RaidDeliveryProof()
+        {
+            bool runner=scenario=="raid-runner";
+            bool offline=Environment.GetCommandLineArgs().Contains("-offlineReceipt");
+            var shared=Directory.GetParent(campaignFolder).Parent.FullName;
+            string Mark(string label)=>Path.Combine(shared,label+".txt");
+            int cabinet=int.Parse(File.ReadAllText(Mark("cabinet")));
+            yield return Shortcut(KeyCode.G);
+            yield return Until(()=>InGame && game.state.me.zone==0 && game.state.missions?.Length==3,"district board");
+            if(testingDone)yield break;
+            var job=game.state.missions.Single(j=>j.region==1);
+            int wins=game.state.me.progress.wins;
+            game.Command("accept",job.id);
+            yield return Until(()=>game.Accepted(job.id),"delivery accepted");
+            if(testingDone)yield break;
+            File.WriteAllText(Mark(scenario),"accepted");
+            if(offline && !runner)
+            {
+                int profile=game.state.me.id;
+                long due=game.state.me.wallet+job.reward/2;
+                Leave();
+                File.WriteAllText(Mark("offline"),"disconnected");
+                yield return Until(()=>File.Exists(Mark("paid")),"paid while offline",165);
+                for(int visit=1;visit<=2 && !testingDone;visit++)
+                {
+                    Join();
+                    yield return Until(()=>Ready && game!=null && !InGame && Station==0,"reconnected "+visit,18);
+                    if(testingDone)yield break;
+                    yield return Shortcut(KeyCode.G);
+                    yield return Until(()=>InGame && game.state.me.zone==0 && game.page==Campaign.Page.Board &&
+                        game.window==Campaign.Window.None && game.state.missions?.Length==3,"board open "+visit);
+                    if(testingDone)yield break;
+                    var me=game.state.me;
+                    var rows=me.offlinePayments;
+                    CheckCampaign(me.id==profile && me.wallet==due && rows?.Length==1 &&
+                        rows[0].contract==job.id && rows[0].amount==job.reward/2,
+                        $"visit {visit}, one receipt #{job.id}, share {job.reward/2}, wallet {me.wallet}");
+                    if(testingDone)yield break;
+                    if(visit==1){Leave();yield return new WaitForSecondsRealtime(1);}
+                    else yield return ShotCampaign("offline-receipt");
+                }
+                if(!testingDone)FinishCampaign();
+                yield break;
+            }
+            if(offline)yield return Until(()=>File.Exists(Mark("offline")) && game.state.team.Length==1,"partner disconnected",40);
+            else yield return Until(()=>File.Exists(Mark(runner?"raid-partner":"searched")),"partner ready",40);
+            if(testingDone)yield break;
+            game.Command("travel",1);
+            yield return Until(()=>game.map?.region==1 && !game.Loading && game.player!=null &&
+                game.stock?.zone==game.map.id,"entered outskirts",25);
+            if(testingDone)yield break;
+            var goal=new Vector3(game.map.startX+(runner?-.35f:1.55f),0,-game.map.startZ+6);
+            var end=Time.unscaledTime+8;
+            while(Time.unscaledTime<end)
+            {
+                var delta=goal-game.player.Pos;delta.y=0;
+                if(delta.sqrMagnitude<.16f)break;
+                game.Look(Mathf.Atan2(delta.x,delta.z)*Mathf.Rad2Deg,0);
+                game.Move(1,0,false,false);
+                yield return new WaitForSecondsRealtime(.06f);
+            }
+            game.Look(runner?40:-40,0);game.Move(0,0,false,false);
+            game.Command("search",game.map.id,tile:cabinet);
+            yield return Until(()=>game.stock.box==cabinet && game.stock.hidden==0 &&
+                game.stock.items.Any(x=>x.key==job.goal),"walked to shared cabinet",12);
+            if(testingDone)yield break;
+            var cargo=game.stock.items.Where(x=>x.key==job.goal).Select(x=>x.id).OrderBy(id=>id).ToArray();
+            CheckCampaign(job.count==0 && cargo.Length==job.required,"fresh complete shipment");
+            if(!offline)
+            {
+                File.WriteAllText(Mark(runner?"searched":"second"),string.Join(",",cargo));
+                yield return Until(()=>File.Exists(Mark("second")),"both see goods",30);
+                if(testingDone)yield break;
+                CheckCampaign(File.ReadAllText(Mark("searched"))==File.ReadAllText(Mark("second")),"same item identity");
+            }
+            if(runner)foreach(int id in cargo)
+            {
+                game.Exchange("take",id);
+                yield return Until(()=>game.stock.bag.Any(x=>x.id==id),"secured item "+id);
+                if(testingDone)yield break;
+            }
+            yield return Until(()=>game.stock.box==cabinet && game.stock.items.Length==1 && game.stock.items[0].key=="lamp"
+                && game.stock.bag.Count(x=>cargo.Contains(x.id))==(runner?cargo.Length:0),"single owner and consistent remainder");
+            if(testingDone)yield break;
+            CheckCampaign(game.Accepted(job.id) && game.state.me.progress.wins==wins,"pickup is not delivery");
+            if(!offline){
+                game.Open(Campaign.Window.Pack);
+                yield return ShotCampaign("10-shared-cabinet");
+            }
+            game.Open(Campaign.Window.None);
+            if(!offline)yield return ShotCampaign("11-cargo");
+            if(!runner)yield return new WaitForSecondsRealtime(6);
+            yield return RegionalExitProof();
+            if(testingDone)yield break;
+            yield return Until(()=>!game.Accepted(job.id) && game.state.me.progress.wins==wins+1,"one shared reward",15);
+            if(testingDone)yield break;
+            CheckCampaign(game.state.me.lastTrip.contracts==1 && game.state.me.lastTrip.contractPay==job.reward/2,
+                "report shows personal share");
+            if(offline)File.WriteAllText(Mark("paid"),"delivered");
+            else yield return ShotCampaign("20-delivered");
+            FinishCampaign();
+        }
+
         IEnumerator FieldKitProof()
         {
             if(scenario=="alone")

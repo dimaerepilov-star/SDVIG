@@ -8,6 +8,7 @@ public static partial class Salvage
     const string Stale="Содержимое изменилось. Выбери предмет ещё раз.";
     const string Full="Нет свободного места нужной формы.";
     const string Missing="Предмет уже недоступен.";
+    internal const string PersonalReward="Персональную награду нельзя передавать.";
     const string NoBench="Для этого нужен верстак базы.";
 
     public static string? Apply(World w,Player p,Command cmd)
@@ -58,31 +59,19 @@ public static partial class Salvage
         }
         if(verb is "take" or "takeAll")
         {
-            if(bin==null || verb=="take" && outside==null)return Missing;
-            if(verb=="takeAll" && bin.Hidden>0)return "Сначала закончи обыск.";
-            int moved=0;
-            // Keep the list order. A large item that doesn't fit must not block a smaller one.
-            for(int i=0;i<bin.Items.Count;i++)
+            if(bin==null)return Missing;
+            var surrendered=m.Region==1 && bin.Kind=="left" && m.Targets.Any(t=>t.Rival is {Team:1,Surrendered:true} r && r.SurrenderCache==bin.Id)
+                ?bin.Items.FirstOrDefault(i=>i.Assembly):null;
+            var result=ActorActions.Take(bag,bin,a.Ver,verb=="take"?a.Item:null,p.Parcel,w.Rules!=null);
+            if(result!=ActorActions.Pickup.Taken)return result switch
             {
-                var next=bin.Items[i];
-                if(verb=="take" && next.Id!=a.Item)continue;
-                if(next.Key=="parcel" && (p.Parcel || bag.Total("parcel")!=0))
-                {
-                    if(verb=="take")return "Уже несёшь груз для доставки.";
-                    continue;
-                }
-                int qty=bag.Insert(w.Rules!=null?FromField(next):next);
-                if(qty==0)continue;
-                moved++;
-                if(qty==next.Qty)
-                {
-                    if(bin.Discovered>0)bin.Discovered--;
-                    bin.Items.RemoveAt(i--);
-                }
-                else bin.Items[i]=next with {Qty=next.Qty-qty};
-            }
-            if(moved==0)return Full;
-            bin.Revision++;
+                ActorActions.Pickup.Unsearched=>"Сначала закончи обыск.",
+                ActorActions.Pickup.DuplicateParcel=>"Уже несёшь груз для доставки.",
+                ActorActions.Pickup.Full=>Full,
+                _=>Missing
+            };
+            if(surrendered!=null && bag.Items.Any(i=>i.Id==surrendered.Id))
+                m.Patrols![0].Record(m,"trophy",p.Id,new(surrendered.Id,null,0,0));
             if(bin.Kind=="airdrop" && m.Air is {} flight)
             {
                 flight.Freight=bin.Items.Any(i=>i.Key=="parcel");
@@ -144,6 +133,7 @@ public static partial class Salvage
         }
         if(inside.Issued)return "Стартовые вещи нельзя оставлять в ящиках.";
         if(verb!="leave")return "Выбери доступное действие.";
+        if(inside.RewardOwner!=0)return PersonalReward;
         if(bin?.Kind=="lost" && inside.Owner==0)return "Это сумка для возврата вещей.";
         if(inside.Key=="parcel" || inside.Owner==0 && inside.Key is ("metal" or "aid") && (bin==null || bin.Kind=="loose"))return "Используй выгрузку из рюкзака.";
         if(m.District?.Stairs.Any(s=>s.Contains(p.X,p.Z))==true)return "Сойди с лестницы.";
@@ -167,11 +157,7 @@ public static partial class Salvage
         }
         if(bin.Kind=="airdrop")return "В ящик снабжения нельзя выкладывать вещи.";
         if(bin.Items.Count>=48)return "Ящик заполнен.";
-        bag.Items.RemoveAt(index);
-        bin.Items.Insert(bin.Visible,inside.Loose());
-        if(bin.Kind is not ("left" or "lost"))bin.Discovered++;
-        bin.Revision++;
-        return null;
+        return ActorActions.DropOne(bag,bin,inside.Id)?null:Missing;
     }
 
     static string? Base(World w,Player p,string verb,Transfer a)
@@ -179,11 +165,14 @@ public static partial class Salvage
         // Box -1 names the caller's own stash. No command accepts another player's id.
         if(a.Box is not (0 or -1))return Missing;
         var stash=a.Box==-1?p.Stash:w.Locker!.Items;
+        if(verb is "casePut" or "caseTake")return StashCases.Move(w,p,a,verb=="caseTake");
+        if(stash.Any(i=>i.Id==a.Item && StashCases.For(i.Key)!=null))return "Кейс остаётся в личном схроне.";
         if(verb is "unpack" or "arrange")return Unpack(w,p,a,stash,verb=="arrange");
         if(verb=="airOrder" && a.Box==-1 && a.Slot==1 && w.Rules!=null)
             return w.Locker!.Dispatch.Accept(w,p,a.Other);
         if(verb is "join" or "collect" or "papers" or "obtain" or "supply")
             return Factions.Command(w,p,verb,a);
+        if(verb is "clinicSelf" or "clinicTreat" or "clinicFund" or "clinicCancel" or "clinicFinish")return w.Locker!.Clinic.Apply(w,p,verb,a);
         if(verb=="clinic" && a.Box==-1)return FieldCare.Clinic(w,p);
         if(verb=="fund" && a.Box==0)return Economy.Fund(w,p,a.Quantity);
         if(verb=="track")return Production.Track(w,p,a.Code);
@@ -198,7 +187,18 @@ public static partial class Salvage
         if(verb=="unloadAll")
         {
             if(p.Prepared.Count==0)return "Рюкзак пуст.";
-            foreach(var entry in p.Prepared)Locker.Deposit(stash,entry);
+            if(w.Rules!=null)
+            {
+                var before=stash.ToArray();
+                foreach(var entry in p.Prepared)
+                {
+                    if(BaseStorage.TryDeposit(w.Locker!,p,entry,a.Box==0))continue;
+                    stash.Clear();
+                    stash.AddRange(before);
+                    return "Предмет не подходит или нет места для всего рюкзака.";
+                }
+            }
+            else foreach(var entry in p.Prepared)Locker.Deposit(stash,entry);
             p.Prepared.Clear();
             w.Notices.Add(new(p.Id,a.Box==-1?"Вещи в личном тайнике.":"Вещи на общем складе.","ok"));
             return null;
@@ -214,15 +214,24 @@ public static partial class Salvage
         switch(verb)
         {
             case "transfer":
+                if(w.Rules!=null)
+                {
+                    bool shared=a.Box==-1;
+                    if(shared && Goods.Personal(item))return "На общий склад принимаются материалы и детали проектов.";
+                    if(!BaseStorage.TryDeposit(w.Locker!,p,item,shared))return "В хранилище недостаточно места.";
+                    stash.Remove(item);
+                    return null;
+                }
                 stash.Remove(item);
                 Locker.Deposit(a.Box==-1?w.Locker!.Items:p.Stash,item);
                 return null;
             case "prepare":return Prepare(w,p,stash,item);
             case "recycle":
-                int value=Goods.Worth(item);
+                int value=Goods.LocalBuyback(item);
                 if(value<1 || a.Quantity!=item.Qty)return Stale;
                 stash.Remove(item);
                 if(a.Box==-1)p.Wallet+=value;else w.Balance+=value;
+                w.Changed=true;
                 w.Report($"{p.Name} продал «{item.Type.Name}» ×{item.Qty}. {(a.Box==-1?"В кошелёк":"В кассу")} {Rubles.Gain(value)}");
                 w.Notices.Add(new(p.Id,$"Продано  ·  {item.Type.Name} ×{item.Qty}    /    {Rubles.Gain(value)}","ok"));
                 return null;

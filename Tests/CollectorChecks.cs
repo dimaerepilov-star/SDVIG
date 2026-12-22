@@ -33,6 +33,14 @@ internal static class CollectorChecks
         {
             if(Routes.Book(world,two,new("travel",8)) is {} issue)throw new Exception(issue);
         }
+        var garage=world.Locker!.Garage;
+        garage.Level=2;
+        long wallet=two.Wallet;
+        int zone=two.Zone;
+        if(Routes.Book(world,two,new("travel",8))==null || two.Zone!=zone || two.Wallet!=wallet ||
+            world.Maps[old.Id]!=old)
+            throw new Exception("Collector ride before garage level 3");
+        garage.Level=3;
         Visit();
         if(world.Maps[old.Id]!=old)throw new Exception("Collector changed during a live raid");
         world.Return(one,true);

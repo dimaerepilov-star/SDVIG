@@ -95,10 +95,18 @@ namespace Sdvig.Yard
                 PairText(x+23,388,401,"Награда на всех",Rubles.Format(m.reward),Amber,18);
                 PairText(x+23,429,401,"Приняли",m.members.ToString(),Paper,17);
                 Fill(x+23,478,401,1,Rule);
-                string team=TeamIn(route);
-                Text(x+23,487,401,30,"В районе",15,Hint);
-                if(m.participated)Text(x+137,487,287,30,"Твой вклад учтён",15,Mint,Right);
-                Text(x+23,518,401,54,team.Length==0?"Никого":team,16,team.Length==0?Hint:Paper,Left,true);
+                if(state.settlementBriefing is {job:>0} brief && brief.job==m.id)
+                {
+                    Text(x+23,484,401,27,brief.title,17,Amber);
+                    Para(x+23,514,401,69,brief.text,15,Paper);
+                }
+                else
+                {
+                    string team=TeamIn(route);
+                    Text(x+23,487,401,30,"В районе",15,Hint);
+                    if(m.participated)Text(x+137,487,287,30,"Твой вклад учтён",15,Mint,Right);
+                    Text(x+23,518,401,54,team.Length==0?"Никого":team,16,team.Length==0?Hint:Paper,Left,true);
+                }
                 if(Press(x+22,589,189,48,accepted?"Принят":"Принять",!accepted,!accepted,17))
                 {
                     Select(m.id);
@@ -111,7 +119,24 @@ namespace Sdvig.Yard
                     Go(Page.Garage);
                 }
             }
-            Para(35,675,1368,62,"Учитываются только находки из рейда. Награду делят все, кто принял контракт, включая напарников на базе. Каждый получает очко навыков и пополнение товаров у торговцев.",17);
+            if(state.me.districtRewards?.FirstOrDefault(r=>r.options?.Length>0) is {} reward)
+            {
+                Text(35,671,409,53,"Личная награда за контракт №"+reward.id,18,Amber);
+                int i=0;
+                foreach(var choice in reward.options)
+                    if(goods.TryGetValue(choice.key,out var def) &&
+                        Press(451+230*i++,675,216,51,def.name+" ×"+choice.qty,true,true,16))
+                        Command("claimDistrictReward",reward.id,choice.key);
+                return;
+            }
+            var payments=state.me.offlinePayments;
+            if(payments!=null && payments.Length>0)
+            {
+                Text(35,666,1368,29,"Последние выплаты за время отсутствия",16,Hint);
+                for(int i=0;i<Math.Min(3,payments.Length);i++)
+                    PairText(35+i*464,696,430,"Контракт №"+payments[i].contract,"+"+Rubles.Format(payments[i].amount),Mint,17);
+            }
+            else Para(35,675,1368,62,"Учитываются только находки из рейда. Награду делят все, кто принял контракт, включая напарников на базе. Каждый получает очко навыков и пополнение товаров у торговцев.",17);
         }
         void Board()
         {
@@ -264,6 +289,19 @@ namespace Sdvig.Yard
                 true,state.baseLevel<5 && state.balance>=state.upgradeCost))Command("upgrade");
             if(Press(54,619,264,50,"Изготовить вещи"))OpenSupply(Depot.Craft);
             if(Press(329,619,275,50,"Итоги вылазки",false,state.me.lastTrip?.sector>0))Open(Window.Report);
+            if(state.manual && stock?.zone==0)
+            {
+                int next=stock.stashLevel+1;
+                string material=next>=3?" + металл ×"+next:"";
+                if(Press(54,697,550,48,"Схрон 10×"+(10+2*stock.stashLevel)+(next<=10?"   +2 ряда   "+Rubles.Format(next*100000)+material:""),false,next<=10,15))
+                    Command("expandStash",next);
+                int step=stock.warehouseLevel;
+                int[] cells={100,200,350,500};
+                if(Press(630,697,485,48,"Склад "+cells[step]+(step<3?" → "+cells[step+1]+"   "+Rubles.Format(160000<<step):""),false,step<3,15))
+                    Command("expandWarehouse",step+1);
+                if(stock.returns?.Length>0 && Press(1125,697,265,48,"Забрать из выдачи ("+stock.returns.Length+")"))
+                    Command("claimReturn",stock.returns[0].id);
+            }
             RoomDesk();
         }
         int receiptPage;
@@ -274,13 +312,16 @@ namespace Sdvig.Yard
             bool delivered=t.outcome=="delivered";
             Sheet(139,91,1162,614,delivered?"Возвращение на базу":t.outcome=="down"?"Аварийный возврат":"Вылазка прервана");
             Text(175,190,503,42,(t.goal=="region"?PlaceName(t.sector):Title(t.goal))+"    /    № "+t.sector+"    /    "+Clock(t.seconds),21,Paper);
-            if(t.goal=="region")PairText(175,251,489,"Район",PlaceName(t.sector),Mint);
+            if(t.contracts>0)PairText(175,251,489,"Зачтено контрактов",t.contracts.ToString(),Mint);
+            else if(t.goal=="region")PairText(175,251,489,"Район",PlaceName(t.sector),Mint);
             else PairText(175,251,489,"Контракт",t.complete?"Выполнен":"Ещё в работе",t.complete?Mint:Hint);
             PairText(175,291,489,"Выход",t.exit==""?"Без эвакуации":t.exit);
             PairText(175,331,489,delivered?"Металлолом на склад":"Спасено лома","+"+(t.cargo+t.bonus+t.saved),Amber);
             PairText(175,371,489,"Посылка",t.parcel>0?Rubles.Gain(t.parcel):t.lostParcel?"Потерян":"Нет",t.lostParcel?Salmon:Paper);
             PairText(175,411,489,"Спасено напарников",t.rescues.ToString());
-            PairText(175,451,489,"Комплект",string.IsNullOrEmpty(t.sample)?"Нет":delivered?Sample(t.sample):"Потерян");
+            if(t.contracts>0 && string.IsNullOrEmpty(t.sample))
+                PairText(175,451,489,"Ваша доля",Rubles.Gain(t.contractPay),Mint);
+            else PairText(175,451,489,"Комплект",string.IsNullOrEmpty(t.sample)?"Нет":delivered?Sample(t.sample):"Потерян");
             if(!delivered)PairText(175,491,489,"Потеряно лома",t.lost.ToString(),t.lost>0?Salmon:Hint);
             Fill(175,530,489,1,Rule);
             PairText(175,545,489,"В кошельке",Rubles.Format(state.me.wallet),Amber,19);

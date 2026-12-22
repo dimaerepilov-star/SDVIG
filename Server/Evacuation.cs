@@ -8,6 +8,12 @@ public record Evacuation(int Id,double X,double Z,string Name)
     internal static Evacuation[] Plan(Sector m)
     {
         if(m.Id<=0 || m.District==null)return [];
+        if(m.Settlement is {} settlement)
+        {
+            var north=settlement.Points.Single(p=>p.Id=="north");
+            var east=settlement.Points.Single(p=>p.Id=="east");
+            return [new(1,north.X,north.Z,"Северный выход"),new(4,east.X,east.Z,"Восточный выход")];
+        }
         // Region generation reserves the trail network for walking, including
         // underground passages. Pick opposite northern branches away from gates.
         Evacuation Point(int id,double side,string name)

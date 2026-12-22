@@ -11,14 +11,16 @@ sealed class Peer : IDisposable
     readonly byte[] buffer = new byte[512 * 1024];
     public string Token = "";
     public string Refusal = "";
+    public string? Replacement;
 
-    public async Task<Peer> Join(int port, string token = "", bool campaign=false, bool search=false,string access="",bool compact=false)
+    public async Task<Peer> Join(int port, string token = "", bool campaign=false, bool search=false,string access="",bool compact=false,string? replaceSession=null)
     {
         socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{port}");
         using var limit = new CancellationTokenSource(5000);
         await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/play"), limit.Token);
-        await Send(new { token,campaign,search,access,compact });
+        await Send(new { token,campaign,search,access,compact,replaceSession });
         var reply = await Next(_ => true);
+        if(reply.TryGetProperty("replaceSession",out var replacement))Replacement=replacement.GetString();
         if (reply.GetProperty("type").GetString() == "refused") Refusal = reply.GetProperty("reason").GetString()!;
         else Token = reply.GetProperty("token").GetString()!;
         return this;

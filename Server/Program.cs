@@ -21,6 +21,44 @@ static bool IsPrivate(IPAddress address)
 
 bool yard = args.Contains("--yard");
 bool campaign=args.Contains("--campaign");
+string? settlementLayout = Option("--settlement-live");
+string? settlementTrial = Option("--settlement-campaign");
+string? settlementScenario = Option("--settlement-scenario");
+string? roomAddress=Option("--room-address");
+if(args.Contains("--room-address") && (args.Count(a=>a=="--room-address")!=1 ||
+    string.IsNullOrWhiteSpace(settlementTrial) || args.Contains("--room-loopback") ||
+    string.IsNullOrWhiteSpace(roomAddress) || !SharedRoom.HasInterface(roomAddress)))
+{
+    Console.Error.WriteLine("Use --room-address with one active supported IPv4 interface of a dedicated settlement campaign.");
+    return 1;
+}
+bool patrolTrace=args.Contains("--patrol-trace");
+if(patrolTrace && (settlementTrial==null || settlementScenario!="ordinary" ||
+    !args.Contains("--settlement-campaign") || !args.Contains("--create-slot")))
+{
+    Console.Error.WriteLine("Use --patrol-trace only with a new dedicated --settlement-campaign ordinary world.");
+    return 1;
+}
+if(args.Contains("--settlement-scenario") && (settlementTrial==null || settlementScenario is not ("control" or "ordinary")))
+{
+    Console.Error.WriteLine("Use --settlement-scenario control or ordinary with --settlement-campaign.");
+    return 1;
+}
+if (args.Contains("--settlement-campaign") && (string.IsNullOrWhiteSpace(settlementTrial) ||
+    string.IsNullOrWhiteSpace(Option("--world")) || !campaign || yard || (!args.Contains("--room-loopback") && roomAddress==null) ||
+    args.Contains("--create-slot")==args.Contains("--resume-slot") ||
+    args.Any(a=>a is "--lan" or "--import-world" or "--settlement-live" or "--room-self-check")))
+{
+    Console.Error.WriteLine("Use --settlement-campaign <layout.json> with --campaign, --room-loopback or --room-address <IPv4>, --world <path> and one slot operation.");
+    return 1;
+}
+if (args.Contains("--settlement-live") && (string.IsNullOrWhiteSpace(settlementLayout) ||
+    string.IsNullOrWhiteSpace(Option("--world")) || yard || campaign ||
+    args.Any(a => a is "--lan" or "--import-world" or "--create-slot" or "--resume-slot")))
+{
+    Console.Error.WriteLine("Use --settlement-live <layout.json> with a new --world <path> on loopback.");
+    return 1;
+}
 string? sourceWorld=Option("--import-world");
 if(args.Contains("--import-world") && (!campaign || string.IsNullOrWhiteSpace(sourceWorld)))
 {
@@ -57,22 +95,75 @@ foreach (var ip in addresses) hosts.Add(ip.ToString());
 
 var savePath = Option("--world") ?? Path.Combine(AppContext.BaseDirectory, yard ? "YardData" : campaign ? "CampaignData" : "Data",
     west ? "world-17005.json" : "world.json");
-var storage=new WorldFile(savePath,yard,yardSeed);
+int backupCount=10;
+if(args.Contains("--backup-count") && (!int.TryParse(Option("--backup-count"),out backupCount) || backupCount<1))
+{
+    Console.Error.WriteLine("Число резервных копий должно быть положительным.");
+    return 1;
+}
+var storage=new WorldFile(savePath,yard,yardSeed,backupCount);
 using var lease = LockWorld(storage);
 if (lease == null) return 1;
 World world;
+Sector? settlement = null;
 try
 {
+    if(args.Contains("--delete-slot") || args.Contains("--confirm-delete"))
+    {
+        Console.OutputEncoding=Encoding.UTF8;
+        if(!campaign || string.IsNullOrWhiteSpace(Option("--world")) || sourceWorld!=null ||
+           args.Contains("--create-slot") || args.Contains("--resume-slot") ||
+           !Guid.TryParseExact(Option("--delete-slot"),"N",out var slot) || slot==Guid.Empty ||
+           !Guid.TryParseExact(Option("--confirm-delete"),"N",out var confirmed) || slot!=confirmed)
+            throw new InvalidDataException("Удаление отменено. Укажите мир и подтвердите его идентификатор.");
+        Console.WriteLine($"Мир удалён. Резервная копия {storage.DeleteConfirmed(slot)}");
+        return 0;
+    }
     if(args.Contains("--create-slot") || args.Contains("--resume-slot"))
     {
         if(!campaign || sourceWorld!=null || args.Contains("--create-slot") && Option("--create-slot")==null ||
             args.Contains("--resume-slot") && Option("--resume-slot")==null)
             throw new InvalidDataException("Неверные параметры сохранения.");
     }
-    world=sourceWorld==null?storage.Read():storage.ImportCampaign(sourceWorld,homeSeed);
+    Guid? expectedWorld=null;
+    if(Option("--resume-slot") is {} resume)
+    {
+        if(args.Contains("--create-slot") || !Guid.TryParseExact(resume,"N",out var id) || id==Guid.Empty)
+            throw new InvalidDataException("Неверный номер сохранения.");
+        expectedWorld=id;
+    }
+    if(settlementTrial!=null)
+    {
+        var fullPath=Path.GetFullPath(savePath);
+        if(args.Contains("--create-slot") && Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(fullPath)!)
+            .Any(p=>!string.Equals(p,fullPath+".lock",StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Settlement campaign requires an empty dedicated world directory.");
+        if(args.Contains("--resume-slot") && !File.Exists(fullPath))
+            throw new InvalidDataException("Settlement campaign resume requires the original dedicated world.");
+        storage.SettlementTrial=new SettlementCampaign(settlementTrial){Scenario=settlementScenario};
+    }
+    if (settlementLayout != null)
+    {
+        var fullPath = Path.GetFullPath(savePath);
+        if (Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(fullPath)!)
+            .Any(p => !string.Equals(p, fullPath + ".lock", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Settlement live requires an empty dedicated world directory.");
+        world = World.New();
+        settlement = SettlementLive.Load(world, settlementLayout);
+    }
+    else world=sourceWorld==null?storage.Read(expectedWorld):storage.ImportCampaign(sourceWorld,homeSeed);
     ExpeditionRules.CheckSlot(world,savePath,Option("--create-slot"),Option("--resume-slot"),Option("--difficulty"),args.Contains("--keep-gear"));
     if (campaign && sourceWorld==null) Yard17.Attach(world,homeSeed,args.Contains("--home-layout"));
+    if(storage.SettlementTrial is {} trial && args.Contains("--create-slot"))
+    {
+        world.SettlementTrial=trial;
+        world.SettlementLayoutHash=trial.Hash;
+        world.Routes.Add(SettlementCampaign.Region);
+        world.Locker!.Garage.Level=Garage.Required(SettlementCampaign.Region);
+    }
     if (campaign && world.Rules!=null) DistrictJobs.Migrate(world);
+    if(storage.SettlementTrial is {Scenario:not null} scenario && args.Contains("--create-slot"))
+        scenario.Prepare(world);
     if (!campaign && world.Home!=null) throw new InvalidDataException("Откройте мир через сервер кампании.");
     storage.Write(world,sourceWorld==null && !args.Contains("--create-slot"));
     if(sourceWorld!=null)
@@ -86,9 +177,12 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or I
     Console.Error.WriteLine($"Не удалось открыть сохранение. {ex.Message}");
     return 1;
 }
-var session = new Session(world, storage, access);
+using var trace=patrolTrace?new PatrolTrace(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(savePath))!,
+    "patrol-trace.jsonl"),world.WorldId):null;
+world.PatrolTrace=trace;
+var session = new Session(world, storage, access, settlement);
 await using var room = campaign && !lan
-    ? new SharedRoom(session,port,world.Maps[Yard17.HomeId].Seed,world.WorldId,args.Contains("--room-loopback"),args.Contains("--room-self-check"))
+    ? new SharedRoom(session,port,world.Maps[Yard17.HomeId].Seed,world.WorldId,args.Contains("--room-loopback"),args.Contains("--room-self-check"),roomAddress)
     : null;
 session.Room=room;
 var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
@@ -140,6 +234,12 @@ app.Run(async ctx =>
     {
         res.Headers.CacheControl = "no-store";
         await res.WriteAsJsonAsync(new { yard = Yard17.Protocol, world.WorldId, seed=yardSeed });
+        return;
+    }
+    if (settlement != null && path == "/yard-info")
+    {
+        res.Headers.CacheControl = "no-store";
+        await res.WriteAsJsonAsync(new { yard = Yard17.Protocol, world.WorldId, settlement.Seed });
         return;
     }
     if (path == "/play" && ctx.WebSockets.IsWebSocketRequest)

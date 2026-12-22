@@ -28,10 +28,17 @@ const choices=Array.from({length:9},(_,i)=>catalog.items.filter(v=>v.slot===i&&(
 choices[5].push('')
 const keys=choices.map(a=>a[0])
 const round=n=>Math.round(n*1e6)/1e6
-function bake(key,draw){
+function batch(){
   const g=new Batch()
   g.panel=panel
+  return g
+}
+function bake(key,draw){
+  const g=batch()
   draw(g)
+  collect(key,g)
+}
+function collect(key,g){
   const batches=[]
   for(const [shape,data] of Object.entries(g.data)){
     if(data.length%20 || !primitives[shape] || !data.every(Number.isFinite))throw Error('Invalid mesh '+key+' '+shape)
@@ -73,7 +80,31 @@ const finishes={
   sand:['948066','5a5141','c4b08c'],coal:['40494d','242a2d','7c898e'],
   pine:['626951','373e36','89937b'],frost:['99a29f','697476','c7cfcc']
 }
-bake('shift',g=>shortStyle(g,'shift',finishes.coal))
+const slide=batch(),insert=batch()
+bake('shift',g=>shortStyle(g,'shift',finishes.coal,slide,insert))
+collect('shift-slide',slide)
+collect('4/shift',insert)
+// Separate cosmetic overlays for the silhouettes with an integrated rear profile.
+// The default variant is already part of each shell.
+for(const [id,[x,y,w,d]] of Object.entries({
+  victoria:[-.85,-.75,.39,.45],compact:[-1.6,.34,.82,.53],forsa:[-2.22,.31,1.1,.38],
+  granit:[-2.61,.27,1.1,.62],rubezh:[-3.18,.25,1.32,.49],promyslovik:[-3.84,.045,1.28,.52]
+})){
+  bake('2/'+id+'/loop',g=>{
+    const h=id==='victoria'?.16:.26
+    g.at('case',x,y,0,w,h,d,'242a2d')
+    for(const s of [-1,1]){
+      g.at('case',x,y,s*d*.5,w*.86,h*.52,.032,'586267')
+      g.at('case',x,y,s*(d*.5+.017),w*.66,h*.32,.017,'13191d')
+      for(const i of [-1,1])g.at('case',x+i*w*.33,y,s*(d*.5+.018),w*.045,h*.43,.02,'bc935c')
+    }
+  })
+}
+bake('1/victoria/swift',g=>{
+  g.at('case',.688,-.238,0,.662,.186,.39,'30393d')
+  for(const s of [-1,1])for(let i=0;i<5;i++)
+    g.at('case',.489+i*.099,-.232,s*.2,.041,.131,.021,'7c898e',0,rz(-.28))
+})
 const styles={compact:compactStyle,forsa:compactStyle,granit:industrialStyle,
   rubezh:longStyle,promyslovik:longStyle}
 // Standard end trim when no optional decoration occupies this space.

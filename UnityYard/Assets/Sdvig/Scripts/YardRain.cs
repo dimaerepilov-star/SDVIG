@@ -17,6 +17,7 @@ namespace Sdvig.Yard
         readonly Mesh mesh;
         readonly Material material;
         readonly MeshRenderer renderer;
+        readonly Bounds[] exactShelters;
         Sector plan;
         float[,] heights;
         bool west;
@@ -73,12 +74,23 @@ namespace Sdvig.Yard
             }
             if(plan.id<0)return 25;
             int i=Mathf.FloorToInt(x*2),j=Mathf.FloorToInt(-z*2);
-            if(i<0 || j<0 || i>=heights.GetLength(0) || j>=heights.GetLength(1))return 0;
-            return heights[i,j];
+            float height = i<0 || j<0 || i>=heights.GetLength(0) || j>=heights.GetLength(1) ? 0 : heights[i,j];
+            // Thin roofs in the Settlement lab can end partway through a grid cell.
+            var shelters=plan.settlementShelters??exactShelters;
+            if (shelters != null)
+                foreach (var roof in shelters)
+                {
+                    var min = roof.min;
+                    var max = roof.max;
+                    if (x >= min.x && x <= max.x && z >= min.z && z <= max.z)
+                        height = Mathf.Max(height, max.y);
+                }
+            return height;
         }
 
-        public YardRain(Transform root)
+        public YardRain(Transform root, Bounds[] exactShelters = null)
         {
+            this.exactShelters = exactShelters;
             var rain=CampaignLibrary.Root(root,"Дождь");
             renderer=rain.gameObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial=material=new Material(Resources.Load<Shader>("Drizzle"));

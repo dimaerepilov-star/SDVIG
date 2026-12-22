@@ -60,23 +60,27 @@ public sealed class Standing
 
 public sealed class Relations
 {
+    public const int BaseReserve=2;
     public List<Consignment> Reserved {get;set;}=[];
     public Standing[] Seats {get;set;}=[new(),new(),new(),new()];
     public Dictionary<string,int> Bought {get;set;}=[];
+    public Dictionary<string,int> BaseUsed {get;set;}=[];
     public bool Papers {get;set;}
     public int Supply {get;set;}
 
     public bool Valid()
     {
-        if(Seats?.Length!=4 || Bought==null || Reserved==null || Reserved.Count>4 || Supply<0)return false;
+        if(Seats?.Length!=4 || Bought==null || BaseUsed==null || Reserved==null || Reserved.Count>4 || Supply<0)return false;
         for(int i=0;i<Seats.Length;i++)
         {
             var s=Seats[i];
             if(s==null || s.Score is <-100 or >100 || s.Stage is <0 or >1000000 || s.Done<0 ||
                s.Demand is <0 or >3 || s.Done>(s.Active?Factions.Current(i,s).Target:0))return false;
         }
-        return Bought.All(k=>Factions.Catalog.Any(l=>l.Code==k.Key && k.Value>0 && k.Value<=l.Limit));
+        return Bought.All(k=>Factions.Catalog.Any(l=>l.Code==k.Key && k.Value>0 && k.Value<=l.Limit)) &&
+            BaseUsed.All(k=>k.Value is >0 and <=BaseReserve && Factions.Catalog.Any(l=>l.Code==k.Key && l.Basic));
     }
+    internal int ReserveLeft(Factions.Lot lot)=>BaseReserve-BaseUsed.GetValueOrDefault(lot.Code);
     public bool Restock()
     {
         bool used=Bought.Count>0 || Papers || Seats.Any(s=>s.Demand>0);
@@ -124,7 +128,7 @@ public static partial class Factions
     ];
     static readonly Objective Recovery=new("contract","Восстанови доверие. Выполни принятое задание района.");
     public static Objective Current(int shop,Standing s)=>s.Stage<All[shop].Jobs.Length?
-        All[shop].Jobs[s.Stage]:Recovery;
+        All[shop].Jobs[s.Stage]:StashCases.Hard(s.Stage)?new("contract","Выполни три принятых задания районов.",3):Recovery;
     static int Reward(Standing seat)=>seat.Stage>=5?32000:32000+seat.Stage*8000;
     public static int Shop(int region)=>region switch {2 or 5=>1,3=>3,6 or 8=>2,_=>0};
     public static int Threshold(int region)=>region switch {1=>0,2 or 3=>20,4 or 5=>40,6 or 7=>60,_=>80};
@@ -160,6 +164,7 @@ public static partial class Factions
         }
         else if(verb=="collect" && seat.Active && seat.Done==Current(shop,seat).Target)
         {
+            if(StashCases.Reward(shop,seat.Stage) is {} prize && StashCases.Grant(w,p,prize) is {} error)return error;
             int earned=Reward(seat);
             p.Wallet+=earned;
             seat.Active=false;seat.Done=0;seat.Stage++;

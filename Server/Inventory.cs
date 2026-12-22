@@ -112,8 +112,9 @@ public static class Inventory
         int selected=cmd.Stock?.Item??0;
         if(selected!=0 && p.Grid?.Contains(key,selected,key=="metal"?cmd.Tile:1)!=true)
             return "Проверьте предмет и количество в выбранной ячейке.";
-        if(w.Rules!=null && key=="aid" && p.Grid?.Items.LastOrDefault(a=>a.Owner==0 && a.Key=="aid" && (selected==0 || selected==a.Id))?.Issued==true)
-            return "Стартовые вещи нельзя оставлять на земле.";
+        var aid=key=="aid"?p.Grid?.Items.LastOrDefault(a=>a.Owner==0 && a.Key=="aid" && (selected==0 || selected==a.Id)):null;
+        if(aid is {RewardOwner: not 0})return Salvage.PersonalReward;
+        if(w.Rules!=null && aid?.Issued==true)return "Стартовые вещи нельзя оставлять на земле.";
         int amount=1;
         switch(cmd.Text)
         {
@@ -126,7 +127,7 @@ public static class Inventory
             case "parcel" when p.Parcel:p.Parcel=false;break;
             default:return "Такого предмета нет.";
         }
-        bool issued=key=="aid" && p.Grid?.Items.Last(a=>a.Owner==0 && a.Key=="aid" && (selected==0 || selected==a.Id)).Issued==true;
+        bool issued=aid?.Issued==true;
         p.Grid?.Consume(key,amount,selected);
         p.BagRevision++;
         int dropId=m.Outing!=null?m.Outing.NextDrop++:m.Drops.Select(d=>d.Id).DefaultIfEmpty(3999).Max()+1;

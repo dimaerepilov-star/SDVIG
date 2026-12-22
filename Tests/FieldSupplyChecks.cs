@@ -69,7 +69,11 @@ internal static partial class LootChecks
             for(int i=0;i<120;i++)Simulation.Tick(w);
             Expect(a.Ammo==7 && bag.Total("ammo")==0,"remaining stock");
             w.Return(a,true);
-            Expect(a.Prepared.Single().Key=="ammo2" && w.Players["courier"].Stash.Single().Qty==6,"ownership after use");
+            var courier=w.Players["courier"];
+            Expect(w.Locker!.Returns.TryGetValue(courier.Id,out var waiting) && waiting.Count==1,"sealed delivery count");
+            var delivery=waiting![0];
+            Expect(a.Prepared.Count==1 && a.Prepared[0].Key=="ammo2" && courier.Stash.Count==0 &&
+                delivery.Id==sealedStack.Id && delivery.Key=="ammo" && delivery.Qty==6 && delivery.Owner==0,"ownership after use");
             var gear=Armory.Starter();
             var main=w.Locker!.Create(gear[0].Kind,parts:gear,loaded:2);
             a.Stash.Add(main);Ok(w,a,Private(w,a,"wear",main.Id));w.Enter(a,w.Maps[map.Id]);

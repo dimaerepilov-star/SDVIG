@@ -40,7 +40,7 @@ namespace Sdvig.Yard
                 yield return ShotCampaign("174-partner");
                 yield return Until(()=>Partner()?.reload==0 && other.Weight==0 && other.Displacement<.001f,"other avatar returned to rest");
                 if(testingDone)yield break;
-                CheckCampaign(Partner().ammo==11 && Partner().reserve==11-Partner().shots && other.Cycles==1 && other.Cues==0 &&
+                CheckCampaign(Partner().ammo==11 && Partner().reserve==11-Partner().shots && other.Cycles==1 && other.Cues==(other.Ready?4:0) &&
                     mine.Cycles==0 && mine.Cues==0 && game.player.reserve==11,"independent stock and local audio");
                 game.Look(-54,15);
                 float end=Time.unscaledTime+4;
@@ -62,6 +62,110 @@ namespace Sdvig.Yard
                 CheckCampaign(game.player.reserve==11-count && mine.Cycles==1 && mine.Cues==4 && mine.Displacement<.001f &&
                     other.Cycles==1,"field reserve consumed once");
             }
+            FinishCampaign();
+        }
+
+        IEnumerator RangeAudioProof()
+        {
+            bool all=scenario=="model-audio";
+            foreach(string key in all?Campaign.Samples:new[]{"ks-d","promyslovik"})
+            {
+                if(key=="shift")game.Command("range");
+                else
+                {
+                    if(game.state.rack[0].kind!=key)
+                    {
+                        game.Command("fit",0,key,game.state.rackRevision,modern:true);
+                        yield return Until(()=>game.state.rack[0].kind==key,"draft "+key);
+                        if(testingDone)yield break;
+                    }
+                    game.Command("range",rev:game.state.rackRevision,modern:true,take:true);
+                }
+                yield return Until(()=>game.map?.id==-1 && game.player!=null && !game.Loading,"trial "+key);
+                if(testingDone)yield break;
+                if(all)
+                {
+                    CheckCampaign(game.state.me.gear[0].kind==key && ModelAudio.For(key)!=null &&
+                        game.previewMotion.AudioReady && game.reloadPose.Ready,"local mix "+key);
+                    if(testingDone)yield break;
+                }
+                int marks=game.state.me.stats.rays;
+                yield return HoldFrames(6);
+                game.Move(0,0,false,true);
+                yield return Until(()=>game.player.shots>0,"single input");
+                game.Move(0,0,false,false);
+                yield return Until(()=>game.EndMarks==marks,"all endpoints");
+                if(testingDone)yield break;
+                CheckCampaign(game.ContactSounds==1 && game.player.shots==marks && game.previewMotion.Pulses==1,
+                    $"{key} marks={game.EndMarks} hits={game.player.hits} sounds={game.ContactSounds}");
+                if(testingDone)yield break;
+                if(!all || key=="promyslovik")yield return ShotCampaign("audio-"+key);
+                if(all)
+                {
+                    yield return Shortcut(KeyCode.R);
+                    yield return Until(()=>game.reloadPose.Cycles==1 && game.player.reload==0,"reload "+key);
+                    if(testingDone)yield break;
+                    CheckCampaign(game.reloadPose.Cues==4,"four reload cues "+key);
+                    if(testingDone)yield break;
+                }
+                yield return Shortcut(KeyCode.E);
+                yield return Until(()=>!game.InField,"return from trial");
+                if(testingDone)yield break;
+            }
+            FinishCampaign();
+        }
+
+        IEnumerator ShiftFilm()
+        {
+            game.Command("range");
+            yield return Until(()=>game.map?.id==-1 && game.player!=null && !game.Loading,"personal trial");
+            if(testingDone)yield break;
+            var pose=game.reloadPose;
+            CheckCampaign(game.state.me.gear[0].kind=="shift" && pose.Ready,"Smena and audio");
+            if(testingDone)yield break;
+            Time.captureFramerate=30;
+            Application.targetFrameRate=30;
+            yield return HoldFrames(12);
+            recording=true;
+            StartCoroutine(CaptureCampaign());
+            yield return HoldFrames(20);
+            foreach(bool empty in new[]{false,true})
+            {
+                int cues=pose.Cues;
+                float deadline=Time.unscaledTime+8;
+                while(!testingDone && Time.unscaledTime<deadline &&
+                    (empty?game.player.reload<=0:game.player.ammo==game.state.me.maxAmmo))
+                {
+                    game.Move(0,0,false,true);
+                    yield return null;
+                }
+                game.Move(0,0,false,false);
+                CheckCampaign(empty?game.player.reload>0:game.player.ammo<game.state.me.maxAmmo,"range input");
+                if(testingDone)yield break;
+                if(!empty)
+                {
+                    yield return HoldFrames(13);
+                    yield return Shortcut(KeyCode.R);
+                    yield return Until(()=>game.player.reload>0,"partial cycle");
+                }
+                float travel=0,peak=0,grip=0;
+                while(!testingDone && game.player.reload>0)
+                {
+                    travel=Mathf.Max(travel,pose.SlideTravel);
+                    peak=Mathf.Max(peak,pose.Displacement);
+                    grip=Mathf.Max(grip,pose.GripError);
+                    yield return null;
+                }
+                yield return HoldFrames(23);
+                int expected=empty?(ModelAudio.For("shift")!=null?6:5):4;
+                CheckCampaign(grip<.005f,$"Smena grip deviation {grip*1000:F2} mm");
+                CheckCampaign(peak>1 && (empty?travel>.32f:travel==0) && pose.Cues-cues==expected &&
+                    pose.SlideTravel==0 && pose.Displacement==0 && game.player.ammo==game.state.me.maxAmmo,
+                    $"Smena empty={empty} travel={travel:F3} insert={peak:F2} cues={pose.Cues-cues} and reset");
+                if(testingDone)yield break;
+            }
+            recording=false;
+            yield return Until(()=>filmClosed,"Smena film");
             FinishCampaign();
         }
 
@@ -128,7 +232,8 @@ namespace Sdvig.Yard
                 }
                 yield return WaitInput(16);
                 CheckCampaign(error<.031f,"hand contact "+n+" / worst deviation "+(error*1000).ToString("F1")+"mm");
-                CheckCampaign(smooth && peak>1 && pose.Displacement<.001f && pose.Cycles==n && pose.Cues==n*4 &&
+                int expected=n*4+(!manual && ModelAudio.For("ks-m")!=null?2:0);
+                CheckCampaign(smooth && peak>1 && pose.Displacement<.001f && pose.Cycles==n && pose.Cues==expected &&
                     game.player.ammo==game.state.me.maxAmmo,"full cycle "+n+" / cues "+pose.Cues+" / frames "+(Time.frameCount-start-16));
                 if(manual)CheckCampaign(game.CameraAngle==saved,"unchanged look across manual animation");
             }

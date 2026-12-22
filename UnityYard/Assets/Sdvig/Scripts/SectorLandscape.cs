@@ -16,6 +16,8 @@ namespace Sdvig.Yard
         readonly CampaignLibrary art;
         readonly YardWalk walk;
         readonly SectorGeometry g;
+        internal readonly CampaignSettlement settlement;
+        readonly YardCoop host;
         readonly List<Mesh> meshes=new List<Mesh>();
         readonly Dictionary<int,GameObject> shutters=new Dictionary<int,GameObject>();
         readonly Dictionary<int,YardWalk.Equipment> machines=new Dictionary<int,YardWalk.Equipment>();
@@ -29,7 +31,28 @@ namespace Sdvig.Yard
             this.walk=walk;site=map;art=library;
             root=CampaignLibrary.Root(null,map.goal+" № "+map.id);
             g=new SectorGeometry(art,root,meshes,walk.lettering);
-            if(map.region>0)BuildRegion();
+            if(map.settlement!=null)
+            {
+                host=walk.GetComponent<YardCoop>();
+                if(!host.settlementTemplate)
+                {
+                    Object.Destroy(root.gameObject);
+                    throw new ArgumentException("В сборке отсутствует раскладка рабочего посёлка.");
+                }
+                try { settlement=host.settlementTemplate.Spawn(map,root); }
+                catch(ArgumentException)
+                {
+                    Object.Destroy(root.gameObject);
+                    throw;
+                }
+                var cabinet=settlement.CabinetAt;
+                Prop(new Block {x=cabinet.x,z=cabinet.y,w=1.22f,d=.64f,h=2,prop="cabinet"});
+                g.Flush("Шкаф в подъезде").transform.SetParent(settlement.Interior,true);
+                ExtractionPosts();
+                foreach(var gate in site.crossings)BorderPost(gate);
+                g.Flush("Съезды и эвакуация");
+            }
+            else if(map.region>0)BuildRegion();
             else if(map.id<0)Range();
             else
             {

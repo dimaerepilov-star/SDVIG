@@ -16,6 +16,7 @@ public static partial class Simulation
         public readonly List<(Vector3 From,Vector3 Ray)> Path=new(stats.Rays);
         public void Add(Vector3 from,Vector3 ray)=>Path.Add((from,ray));
         public int Hits;
+        public bool RangeSoundSent;
         public int Points(int count)
         {
             int score=Profile.DamageForHits(Hits+count)-Profile.DamageForHits(Hits);
@@ -62,7 +63,15 @@ public static partial class Simulation
                 {
                     var (end,hit)=Trace(map,start,ray,length);
                     if(hit==null && travelled+length<limit && (end-start).Length()>=length-.0002f)continue;
-                    world.Beams.Add((map.Id,new(p.Id,from.X,from.Y,from.Z,end.X,end.Y,end.Z,hit!=null,Final:true)));
+                    // Endpoints can arrive in different frames. Sound the first plate
+                    // contact, or the last miss if the whole group missed.
+                    bool silent=false;
+                    if(map.Id==-1 && f.Profile.Rays>1)
+                    {
+                        silent=f.RangeSoundSent || (hit==null && f.Path.Count>1);
+                        if(!silent)f.RangeSoundSent=true;
+                    }
+                    world.Beams.Add((map.Id,new(p.Id,from.X,from.Y,from.Z,end.X,end.Y,end.Z,hit!=null,Final:true,Silent:silent)));
                     if(hit!=null)
                     {
                         opponents??=new();

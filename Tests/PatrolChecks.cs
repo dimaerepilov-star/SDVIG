@@ -121,12 +121,14 @@ internal static class PatrolChecks
         Console.WriteLine($"3 unique prizes, {packs} backpacks, {clothes} clothing items match their owners");
     }
 
-    public static void Awareness()
+    public static void Awareness()=>Awareness(null);
+
+    public static void Awareness(Action<string>? trace)
     {
         var world=World.New();Yard17.Attach(world,Yard17.East);world.Rules=new();
         var visitor=world.Connect("observer",true);
         var second=world.Connect("base",true);
-        var scene=new Sector{Id=8,Width=120,Depth=120,Goal="region",Region=1,Patrols=[]};
+        var scene=new Sector{Id=8,Width=120,Depth=120,Goal="region",Region=1,Patrols=[],Seed=2000};
         world.Maps.Add(scene.Id,scene);
         Target Actor(int id,double x,double z,double yaw,int team)
         {
@@ -144,12 +146,34 @@ internal static class PatrolChecks
         var separated=Actor(4,22,30,Math.PI,4);
         scene.Blocks.Add(new(26,30,.4,18,3));
         Player[] players=[visitor,second];
+        var previous=new Dictionary<int,string>();
         void Tick(int frames)
         {
             for(int i=0;i<frames;i++)
             {
                 scene.Time+=Simulation.Step;
                 foreach(var t in scene.Targets)t.Rival!.Update(world,scene,t,players);
+                if(trace==null)continue;
+                foreach(var t in scene.Targets)
+                {
+                    var r=t.Rival!;
+                    string observation=r.Focus!=0?"contact":r.Memory<=0?"none":r.Heard!=0?"message":"memory";
+                    string state=observation+"/"+r.Mode;
+                    if(previous.GetValueOrDefault(t.Id)==state)continue;
+                    string reason=r.Mode switch
+                    {
+                        "listen"=>"message_received",
+                        "search" when r.Memory<=0=>"memory_expired",
+                        "search" when r.Recent!=0=>"contact_lost",
+                        "search" when r.Heard!=0=>"shared_observation",
+                        "search"=>"unconfirmed_observation",
+                        "shift" or "cover" when r.Focus!=0=>"confirmed_contact",
+                        "wait" or "rest"=>"scheduled_stop",
+                        _=>"other"
+                    };
+                    trace(FormattableString.Invariant($"{scene.Time:F3},{t.Id},{observation},{r.Notice:F2},{r.Morale:F2},{r.Mode},{previous.GetValueOrDefault(t.Id,"initial")},{reason}"));
+                    previous[t.Id]=state;
+                }
             }
         }
         visitor.Zone=scene.Id;visitor.Arriving=false;

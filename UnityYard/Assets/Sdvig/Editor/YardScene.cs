@@ -674,7 +674,7 @@ namespace Sdvig.Yard.Editor
             string outDir=Environment.GetEnvironmentVariable("SDVIG_YARD_OUT");
             if(string.IsNullOrEmpty(outDir))outDir=Path.GetFullPath("Builds/Windows");
             Directory.CreateDirectory(outDir);
-            var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{
+            var report=SettlementCampaignBuild.Build(new BuildPlayerOptions{
                 target=BuildTarget.StandaloneWindows64,
                 scenes=new[]{ScenePath},
                 locationPathName=Path.Combine(outDir,"SdvigYard.exe"),

@@ -24,7 +24,7 @@ namespace Sdvig.Yard
                 }
             }
             filmClosed=true;
-            bool shortClip=scenario is "lid-film" or "moves-film" or "care-film" or "feel-film" or "reload-film" or "air-film" or "kit-film" or "collector-film";
+            bool shortClip=scenario is "lid-film" or "moves-film" or "care-film" or "feel-film" or "reload-film" or "shift-film" or "air-film" or "kit-film" or "collector-film";
             CheckCampaign(frame>=(shortClip?90:600) && frame<limit,"film frames "+frame);
         }
         IEnumerator AirFilm()

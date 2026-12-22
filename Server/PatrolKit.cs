@@ -33,6 +33,7 @@ public static class PatrolKit
         t.Cut=chief?3:level<2?1:level<5?rng.Next(1,3):rng.Next(2,4);
         t.Hat=chief?4:rng.Next(100)<24+level*9?rng.Next(4,6):0;
         t.PackSize=chief || level>=4 && rng.Next(3)==0?6:t.Rival?.Place==1 || rng.Next(3)==0?5:0;
+        if(t.Rival?.Account is {} account)t.PackSize=account.Pack?.Type.PackWidth??0;
         t.Outfit=t.Chief switch
         {
             "Смотритель"=>Armory.FromKeys(["forsa","fort","loop","mini","standard","vortex","guard","watch"]),

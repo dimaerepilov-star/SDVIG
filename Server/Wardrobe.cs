@@ -30,7 +30,8 @@ public static class Wardrobe
 
     public static int MassOn(Player p)=>(p.VestItem==null?(p.Body!=null?Mass[0]:0):CarryLoad.Weigh(p.VestItem))+
         (p.Helmet==null?0:CarryLoad.Weigh(p.Helmet));
-    public static double Pace(Player p)=>p.Body==null?1:(p.VestItem?.Type.Cut??1) switch {1=>1.055,3=>.89,_=>1};
+    public static double Pace(Player p)=>p.Body==null?1:CutPace(p.VestItem?.Type.Cut??1);
+    internal static double CutPace(int cut)=>cut switch {1=>1.055,3=>.89,_=>1};
     public static int Protection(Player p)=>p.Body==null?(p.VestItem==null?0:20*p.VestItem.Integrity/100):
         p.VestItem?.Integrity??p.Body.Loan;
     public static int Absorb(Player p,int area,int power,bool special=false)

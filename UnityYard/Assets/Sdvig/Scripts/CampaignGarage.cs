@@ -8,6 +8,43 @@ namespace Sdvig.Yard
     internal sealed partial class Campaign
     {
         int routePick=1;
+        internal bool garageProject;
+        void GarageUpgrade(GarageProject project)
+        {
+            int next=project.level+1;
+            Text(562,139,760,36,"ОБЩИЙ ПРОЕКТ     /     ГАРАЖ     "+project.level+" ИЗ 3",17,Amber);
+            Text(561,185,782,56,next==1?"Восстановление гаража":next>3?"Гараж полностью улучшен":"Уровень "+next,32,Paper);
+            if(next>3)
+            {
+                Text(562,264,770,42,"Мест для машин   "+project.spaces+"   ·   Все направления обслуживаются",19,Mint);
+                return;
+            }
+            var names=state.routes.Where(r=>r.requiredGarage==next).Select(r=>r.name);
+            Text(562,246,798,39,"Направления   "+string.Join("   /   ",names),17,Hint);
+            void Row(int index,string key,string title,int paid,int required,long available)
+            {
+                float y=300+index*63;
+                bool money=key=="rubles";
+                int amount=(int)Math.Min(available,required-paid);
+                Fill(562,y,800,1,Rule);
+                Text(562,y,270,61,title,18,Paper);
+                Text(830,y,298,61,money?Rubles.Format(paid)+" / "+Rubles.Format(required):paid+" / "+required+"     На складе "+available,16,paid==required?Mint:Hint);
+                string label=paid==required?"Внесено":amount<1?"Нет в наличии":"Внести "+(money?Rubles.Format(amount):amount.ToString());
+                if(Press(1132,y+9,230,43,label,false,amount>0,16))
+                    net.Send(JsonUtility.ToJson(new Request{type="garageFund",id=next,rev=project.revision,
+                        stock=new Transfer{code=key,quantity=amount}}));
+            }
+            Row(0,"rubles","Общая касса",project.paid,project.price,state.balance);
+            int line=1;
+            foreach(var part in project.parts)
+                Row(line++,part.key,goods[part.key].name,part.paid,part.qty,Units(part.key));
+            bool ready=project.paid==project.price && project.parts.All(a=>a.paid==a.qty);
+            Text(562,554,798,40,"При отмене взносы вернутся в общую кассу и на склад.",16,Hint);
+            if(Press(562,607,324,52,"Вернуть взносы",false,project.paid>0 || project.parts.Any(a=>a.paid>0),17))
+                Command("garageCancel",next,rev:project.revision);
+            if(Press(979,607,382,52,next==1?"Восстановить":"Завершить улучшение",true,ready,18))
+                Command("garageFinish",next,rev:project.revision);
+        }
         string PlaceName(int id)=>id>0?state.routes?.FirstOrDefault(r=>r.zone==id)?.name??Status(id):Status(id);
         string FieldName=>map?.region>0?PlaceName(map.id):Title(map?.goal);
         Route Job=>state.routes?.FirstOrDefault(r=>r.job);
@@ -34,23 +71,26 @@ namespace Sdvig.Yard
             if(state.routes==null || state.routes.Length==0)return;
             var dest=state.routes.FirstOrDefault(r=>r.id==routePick)??state.routes[0];
             Text(37,99,373,53,"Гараж",32,Paper);
-            Text(292,107,202,39,state.routes.Count(r=>r.open)+" из "+state.routes.Length+" открыто",17,Hint,Right);
+            var project=state.routes[0].garage;
+            if(project!=null && Press(244,103,248,45,garageProject?"К направлениям":"Улучшения   "+project.level+" / 3",garageProject,true,17))
+                garageProject=!garageProject;
             Fill(38,161,455,1,Rule);
             int i=0;
             foreach(var r in state.routes)
             {
                 float y=170+i++*68;
                 var area=new Rect(38,y,456,63);
-                bool selected=r.id==dest.id;
+                bool selected=!garageProject && r.id==dest.id;
                 Fill(area.x,y,456,63,selected?SelectBg:area.Contains(mouse)?PanelBg:Ink);
                 if(selected)Fill(38,y,4,63,Amber);
                 Text(57,y,49,63,r.id.ToString("00"),16,selected?Amber:Muted);
                 Text(104,y,211,63,r.name,20,selected?Paper:Hint);
-                Text(312,y,162,63,r.open?r.price==0?"Пешком":Rubles.Format(r.price):r.job?"Задание":"Закрыто",
+                Text(312,y,162,63,r.open?r.price==0?"Пешком":Rubles.Format(r.price):r.credited?"Гараж "+r.requiredGarage:r.job?"Задание":"Закрыто",
                     16,r.open?Mint:r.job?Amber:Muted,Right);
-                if(GUI.Button(area,GUIContent.none,GUIStyle.none)){routePick=r.id;Sound("ui");}
+                if(GUI.Button(area,GUIContent.none,GUIStyle.none)){garageProject=false;routePick=r.id;Sound("ui");}
             }
             Fill(525,110,877,590,PanelBg);
+            if(garageProject && project!=null){GarageUpgrade(project);return;}
             Text(561,140,397,32,"НАПРАВЛЕНИЕ    /    "+dest.id.ToString("00"),16,Amber);
             Text(1077,144,281,34,dest.width+" × "+dest.depth+" м",19,Hint,Right);
             Text(560,179,766,61,dest.name,38,Paper);
@@ -76,6 +116,12 @@ namespace Sdvig.Yard
                 Text(562,604,374,60,affordable?"В кошельке   "+Rubles.Format(state.me.wallet):"Не хватает   "+Rubles.Format(dest.price-state.me.wallet),18,affordable?Hint:Amber);
                 if(Press(977,601,382,62,dest.price>0?"Поехать за "+Rubles.Format(dest.price):"Выйти пешком",true,affordable,20))
                     Command("travel",dest.id);
+            }
+            else if(dest.credited && project!=null)
+            {
+                Text(562,471,763,36,"Направление зачтено",21,Mint);
+                Text(562,522,763,38,"Для поездки нужен гараж уровня "+dest.requiredGarage+". Сейчас уровень "+project.level+".",18,Hint);
+                if(Press(977,601,382,62,"Улучшить гараж",true,true,19))garageProject=true;
             }
             else
             {
@@ -106,7 +152,13 @@ namespace Sdvig.Yard
             if(goal!=null && !target)
             {
                 Text(42,72,306,27,"Контракт    /    "+goods[goal.goal].name,17,Amber);
-                Text(42,103,309,27,"Доставлено   "+goal.count+" / "+goal.required+"      M   Задания",16,Paper);
+                int held=0;
+                if(stock?.zone==map.id && stock.bag!=null)
+                    foreach(var item in stock.bag)
+                        if(item.key==goal.goal && item.origin==goal.region && !item.brought && !item.issued && !item.Sealed)
+                            held+=item.qty;
+                string hint=held==0?"M   Задания":goal.count+held>=goal.required?"К выходу":"С собой "+held;
+                Text(42,103,309,27,"Доставлено   "+goal.count+" / "+goal.required+"      "+hint,16,held>0?Mint:Paper);
                 return;
             }
             Text(42,72,306,27,target?"Задание водителя":"Свободная вылазка",17,target?Amber:Hint);

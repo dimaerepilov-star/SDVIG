@@ -5,6 +5,51 @@ using System.Text.Json;
 
 static partial class Online
 {
+    internal static async Task Coop204()
+    {
+        using var listener=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        int port=((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        await RoomChecks(port);
+        await Return203.Run();
+        await RaidReplay204(port);
+    }
+
+    static async Task RaidReplay204(int port)
+    {
+        var (world,map,player)=DeliveryChecks.Region(1);
+        DistrictJobs.Migrate(world);
+        player.Grid!.Add(world.Locker!,"metal",8);
+        player.Grid.Sync(player);
+        int item=player.Grid.Items.Single(i=>i.Key=="metal").Id;
+        var drop=new Command("drop",map.Id,player.BagRevision,"material",Tile:5,Stock:new(item),OperationId:"raid-204");
+        using var save=new CampaignChecks.TestWorld();
+        save.File.Write(world,false);
+        string? receipt=null;
+        for(int run=0;run<2;run++)
+        {
+            using var server=Start(port,save.SavePath,null,false,"--campaign","--room-loopback");
+            try
+            {
+                using var peer=await new Peer().Join(port,"a",true,true);
+                await peer.Send(drop);
+                var reply=await peer.Next(p=>p.GetProperty("type").GetString() is "operation" or "notice");
+                if(reply.GetProperty("type").GetString()!="operation" ||
+                    reply.GetProperty("operationId").GetString()!=drop.OperationId ||
+                    receipt!=null && receipt!=reply.GetRawText())throw new Exception(reply.GetRawText());
+                receipt=reply.GetRawText();
+                peer.Dispose();
+            }
+            finally {await Stop(server,save.SavePath);}
+            var saved=save.File.Read();
+            if(saved.Operations.Count!=1 || saved.Players["a"].Grid!.Items.Single(i=>i.Id==item).Qty!=3 ||
+                saved.Maps[map.Id].Generation!=map.Generation || saved.Maps[map.Id].Drops.Count!=map.Drops.Count+1)
+                throw new Exception("raid replay changed inventory or district");
+        }
+        Console.WriteLine($"PASS raid abort after acceptance, process restart, identical receipt id={drop.OperationId}, generation={map.Generation}, item={item}, remaining=3, drops=1");
+    }
+
     static async Task RoomChecks(int port)
     {
         static void Expect(bool value,string label)
@@ -81,9 +126,26 @@ static partial class Online
                     Expect(wrong.Refusal=="access","wrong key");
                 using(var wrong=await new Peer().Join(invite.port,"",false,true,invite.access))
                     Expect(wrong.Refusal=="version","require Unity guest");
-                using var guest=await new Peer().Join(invite.port,"",true,true,invite.access,true);
-                string guestKey=guest.Token;
+                using var original=await new Peer().Join(invite.port,"",true,true,invite.access,true);
+                string guestKey=original.Token;
                 Expect(guestKey!="" && owner.Token!=guestKey,"separate profiles");
+                var initialState=await original.State(_=>true);
+                int actor=initialState.GetProperty("me").GetProperty("id").GetInt32();
+                async Task<Peer> Replace(int zone)
+                {
+                    using var busy=await new Peer().Join(invite.port,guestKey,true,true,invite.access,true);
+                    Expect(busy.Refusal=="busy" && busy.Replacement!=null,"expected replacement challenge");
+                    var replacement=await new Peer().Join(invite.port,guestKey,true,true,invite.access,true,busy.Replacement);
+                    var state=await replacement.Next(_=>true);
+                    Expect(replacement.Token==guestKey && Packet(state,"state") &&
+                        state.GetProperty("me").GetProperty("id").GetInt32()==actor &&
+                        state.GetProperty("me").GetProperty("zone").GetInt32()==zone &&
+                        state.GetProperty("team").EnumerateArray().Select(p=>p.GetProperty("id").GetInt32()).Distinct().Count()==2 &&
+                        state.GetProperty("team").GetArrayLength()==2,"replacement must receive original state immediately after hello");
+                    Console.WriteLine($"PASS replacement hello then state actor={actor} zone={zone} team=2 before unrelated join");
+                    return replacement;
+                }
+                using var guest=await Replace(Yard17.HomeId);
                 await guest.Send(new{type="room",text="close"});
                 var denied=await guest.Next(p=>Packet(p,"notice") || Packet(p,"room"));
                 Expect(Packet(denied,"notice") && !denied.GetRawText().Contains(invite.access),"guest cannot manage or retrieve invitations");
@@ -94,6 +156,17 @@ static partial class Online
                     await Count(guest,4);
                     using var full=await new Peer().Join(invite.port,"",true,true,invite.access);
                     Expect(full.Refusal=="full","capacity");
+                    using var busy=await new Peer().Join(invite.port,third.Token,true,true,invite.access);
+                    Expect(busy.Refusal=="busy" && busy.Replacement?.Length==32,"confirmation required even at capacity");
+                    using var deniedReplace=await new Peer().Join(invite.port,third.Token,true,true,replaceSession:busy.Replacement);
+                    Expect(deniedReplace.Refusal=="access" && deniedReplace.Replacement==null,"confirmation cannot bypass access");
+                    await Count(third,4);
+                    using var next=await new Peer().Join(invite.port,third.Token,true,true,invite.access,replaceSession:busy.Replacement);
+                    Expect(next.Token==third.Token,"confirmed replacement preserves identity");
+                    using var replay=await new Peer().Join(invite.port,third.Token,true,true,invite.access,replaceSession:busy.Replacement);
+                    Expect(replay.Refusal=="busy" && replay.Replacement!=busy.Replacement,"stale confirmation refused");
+                    await Count(next,4);
+                    Console.WriteLine("PASS busy profile remains live, confirmed takeover at capacity, stale confirmation refused");
                 }
                 await Count(guest,2);
                 Console.WriteLine("PASS  Shared room: opt-in, stale interface, access code, guest separation, 4 players, 5th refused and heartbeat");
@@ -111,14 +184,15 @@ static partial class Online
                     delta.GetRawText().Length<initial.GetRawText().Length,"unchanged markers omitted");
                 Console.WriteLine($"PASS  Incremental sector frame: {initial.GetRawText().Length} vs {delta.GetRawText().Length} chars, input acknowledged");
                 string ownerKey=owner.Token;
+                using var field=await Replace(3);
                 owner.Dispose();
-                await Count(guest,1);
+                await Count(field,1);
                 using var back=await new Peer().Join(port,ownerKey,true,true);
                 Expect(ReadInvite(await Manage(back,"list"))==invite,"owner reconnect");
                 await Count(back,2);
                 var closing=Manage(back,"close");
-                await guest.Next(p=>Packet(p,"roomClosed"));
-                guest.Dispose();
+                await field.Next(p=>Packet(p,"roomClosed"));
+                field.Dispose();
                 await closing;
                 await Count(back,1);
                 var fresh=ReadInvite(await Manage(back,"open"));

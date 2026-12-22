@@ -50,6 +50,9 @@ internal static class ApproachChecks
         m.Caches.Add(left);
         w.Return(a,true);w.Disconnect(a);w.Players.Remove("previous");
         w.Rules=new();
+        var stranded=w.Connect("stranded",true);
+        w.Enter(stranded,m);
+        w.Disconnect(stranded);
         var factory=RegionLayout.Build(w.NextMap++,Routes.Get(4),199434,1);
         w.Maps.Add(factory.Id,factory);
         double x=factory.StartX-6,z=factory.StartZ-6;
@@ -73,6 +76,8 @@ internal static class ApproachChecks
         save.File.Write(copy);
         var again=save.File.Read();
         Yard17.Attach(again,seed);
+        Check(again.Players["stranded"].Zone==m.Id && again.Jobs!.Any(j=>j.Id==m.Id) &&
+            again.Jobs!.Where(j=>j.Id!=m.Id).All(j=>!again.Maps.ContainsKey(j.Id)),"legacy sector retirement");
         Entrance(again.Maps[m.Id]);Entrance(again.Maps[factory.Id]);
         var sites=again.Maps[m.Id].Caches!;
         Check(again.Version==World.CurrentVersion && again.Locker!.Next==serial && sites.Count==m.Caches.Count &&

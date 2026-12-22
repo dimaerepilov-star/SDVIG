@@ -32,7 +32,8 @@ internal static partial class LootChecks
             p.VestItem=vault.Create("vest") with {Integrity=80};
             p.Pouch=vault.Create("pouch");
             int vest=p.VestItem.Id;
-            var map=world.Maps[2];
+            var map=RegionLayout.Build(world.NextMap++,Routes.Get(2),76002,rules.Difficulty);
+            world.Maps.Add(map.Id,map);
             world.Enter(p,map);
             p.Grid!.Add(vault,"tape",1);p.Grid.Sync(p);
             Expect(p.Grid.Items.Count(i=>i.Key=="tape")==2,"mixed provenance");
@@ -43,6 +44,7 @@ internal static partial class LootChecks
                 p.Prepared[0].Col==3 && !p.Prepared[0].Brought,"no loss duplicated loot or cleared the kit");
             Expect(map.Caches!.All(b=>b.Kind!="lost") && p.LastTrip!.LostItems!.Single(i=>i.Key=="tape").Qty==1,"lost and saved mixed");
             world.Enter(p,map);
+            world.Enter(q,map); // Keep the raid active while checking persisted loot.
             var t=map.Targets.First(t=>t.Rival!=null);
             for(int i=0;i<100;i++)
             {
@@ -60,7 +62,7 @@ internal static partial class LootChecks
             Expect(p.Stash.Count==2 && q.Stash.Count==0 && p.Prepared.Count==0,"private unload");
             file.Write(world);world=file.Read();p=world.Players["a"];
             Expect(p.VestItem?.Integrity==80 && world.Rules?.KeepGear==true,"reapplied penalty on load");
-            Expect(world.Maps[2].Caches!.Where(c=>c.Kind=="pack").SelectMany(c=>c.Items)
+            Expect(world.Maps[map.Id].Caches!.Where(c=>c.Kind=="pack").SelectMany(c=>c.Items)
                 .Where(i=>i.Assembly || i.Key=="vest").Select(i=>i.Integrity).SequenceEqual(prizes.Select(i=>i.Integrity)),"loot rerolled");
         }
         finally{temp.Delete(true);}

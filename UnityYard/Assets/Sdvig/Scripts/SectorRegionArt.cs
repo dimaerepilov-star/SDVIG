@@ -283,11 +283,11 @@ namespace Sdvig.Yard
 
         void Vegetation(SectorGeometry mesh,Cell cell)
         {
-            if(site.region==8)return;
+            if(site.region==8 || cell.width<3 || cell.depth<3)return;
             var random=new System.Random(unchecked(site.seed+cell.x*5729+cell.z*991));
             for(int i=0;i<(site.region==6?124:69);i++)
             {
-                int x=cell.x+random.Next(1,63),z=cell.z+random.Next(1,63);
+                int x=cell.x+random.Next(1,cell.width-1),z=cell.z+random.Next(1,cell.depth-1);
                 bool covered=false;
                 foreach(var lane in site.district.trails)
                 {

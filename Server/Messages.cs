@@ -20,6 +20,7 @@ public static class Messages
         common = Progress.CommonLevels, levels = Progress.Levels, perks = Progress.Perks, cost = Simulation.Cost
     });
 
+    static object? Worn(Player p)=>Worn(p.Display,p.Demo!=null?100:p.Trophy?.Integrity??(LoadoutDraft.Issued(p.Gear)?LoadoutDraft.LoanIntegrity:100));
     internal static object? Worn(Part[]? parts,int integrity)=>integrity>=100 || parts==null?parts:
         parts.Select(piece=>new {piece.Id,piece.Kind,piece.X,piece.Y,piece.Z,piece.Angle,piece.Tilt,piece.Turn,
             wear=piece.Id==0?100-integrity:0});
@@ -50,13 +51,17 @@ public static class Messages
     }) : Pack(new
     {
         type = "state",
-        me = new { p.Id, p.Name, p.Zone, p.HubDesk, gear=Worn(p.Display,p.Demo==null?p.Trophy?.Integrity??100:100),title=p.Trophy?.Title, p.Stats, pack=p.DemoPack??p.Pack, p.Kit, p.Accepted, p.Progress, p.Delivered, p.Wallet,
+        me = new { p.Id, p.Name, p.Zone, p.HubDesk, gear=Worn(p),title=p.Trophy?.Title, p.Stats, pack=p.DemoPack??p.Pack, p.Kit, p.Accepted, p.Progress, p.Delivered, p.Wallet,
+            offlinePayments=p.Zone==0?p.OfflinePayments:null,
+            districtRewards=DistrictJobs.Rewards(p),
+            cases=p.Zone==0?p.Stash.Where(i=>i.Contents!=null).Select(i=>new {i.Id,i.Key,items=i.Contents!.Select(t=>new {t.Id,t.Key,t.Row,t.Col,t.Qty,t.Turned})}):null,
             body=p.Body?.View(),fee=p.Body?.Fee,report=p.Body?.Report,lastState=p.Body?.LastState,
                 p.MaxAmmo, p.ReloadTime, p.MaxShield, p.MaxRepairs, p.Speed, p.LastTrip, outfit=Outfit(w,p), p.BroughtBack, p.PackWidth, p.ProtectedCargo,
             ranks = Progress.Branches.SelectMany(b=>b.Skills).Select(t=>new { t.Key, level=p.Progress.Rank(t.Key) }) },
         manual=w.Rules!=null,keepGear=w.Rules?.KeepGear==true,difficulty=w.Rules?.Difficulty??1,routes=Routes.Board(w,p),
+        clinic=p.Zone==0 && w.Rules!=null?w.Locker?.Clinic.View(w):null,
         making=p.Making is {} batch?new {batch.Key,batch.Qty,left=(batch.Due-w.ShiftTicks)*Simulation.Step}:null,
-        factions=Factions.Board(p,w.Locker),contacts=w.Rules!=null?[]:w.Locker==null?null:p.Career.Contacts, totals=w.Locker==null?null:p.Career.Totals,
+        factions=Factions.Board(p,w.Locker,PatrolOutfitter.For(w)),contacts=w.Rules!=null?[]:w.Locker==null?null:p.Career.Contacts, totals=w.Locker==null?null:p.Career.Totals,
         effects=w.Locker==null?null:new { search=p.Career.SearchTicks*Simulation.Step, p.Career.CapacityBonus, heal=p.Career.HealSeconds(false) },
         suppliesLeft=w.Rules!=null?Array.Empty<int>():w.Locker==null?null:Production.Offers.Select(p.Career.Left),orders=w.Rules==null?w.Locker?.Orders:null,duty=ShiftDuty.Ticket(w),
         factionJobs=p.Relations?.Seats.Select((seat,i)=>(seat,i)).Where(x=>x.seat.Active).Select(x=>{
@@ -67,8 +72,9 @@ public static class Messages
         rack=LoadoutDraft.Table(w,p),rackRevision=LoadoutDraft.Revision(w,p),rackStats=Armory.Describe(LoadoutDraft.Table(w,p),w.Home!=null),quotes=LoadoutDraft.Preview(w,p),
         visitors=p.Zone>0?w.Maps[p.Zone].Targets.Where(t=>t.Visiting && t.Outfit!=null).Select(t=>Uniform(t,w.Maps[p.Zone])):null,
         fittings = p.Zone == 0 ? Armory.Options(w,p) : null,
+        settlementBriefing=p.Zone==0?SettlementCampaign.Briefing(w):null,
         w.Library, w.Log, w.Balance, w.BaseLevel, w.UpgradeCost, w.Research, projects=w.Locker?.Projects, orderList=Production.Shopping(w),
-        team = w.Players.Values.Where(m => w.Online.Contains(m.Id)).Select(m => new { m.Id, m.Name, m.Zone, gear=Worn(m.Display,m.Demo==null?m.Trophy?.Integrity??100:100), m.Pack, m.Accepted, m.Stats.Model, m.ReloadTime, outfit=Outfit(w,m),packWidth=w.Rules==null?0:m.PackWidth, armored=m.VestItem!=null || m.Body!=null,cut=m.VestItem?.Type.Cut??0,helmet=m.Helmet?.Type.Cut??0, pouch=m.Pouch!=null }),
+        team = w.Players.Values.Where(m => w.Online.Contains(m.Id)).Select(m => new { m.Id, m.Name, m.Zone, gear=Worn(m), m.Pack, m.Accepted, m.Stats.Model, m.ReloadTime, outfit=Outfit(w,m),packWidth=w.Rules==null?0:m.PackWidth, armored=m.VestItem!=null || m.Body!=null,cut=m.VestItem?.Type.Cut??0,helmet=m.Helmet?.Type.Cut??0, pouch=m.Pouch!=null }),
         missions = w.Jobs!=null?DistrictJobs.Board(w,p):w.Maps.Values.Where(m => m.Id > 0 && m.Region==0 && !m.Complete).OrderBy(m => m.Goal).Select(m => new
         {
             m.Id, m.Seed, m.Theme, m.Goal, m.Required, m.Reward,participated=m.Contributors.Contains(p.Id),exitBonus=m.ExitBonus.GetValueOrDefault(p.Id), m.Count, m.Blocks, m.Supported,
@@ -90,7 +96,8 @@ public static class Messages
     public static byte[] Scene(Sector m, Player p,bool automatic=false) => Pack(new
     {
         type = "scene", m.Id, m.Seed, m.Theme, m.Goal, m.Required, m.Width, m.Depth, m.StartX, m.StartZ, m.Blocks,
-        m.Bays, m.Passages, m.District,m.Region,exits=automatic?m.Exits:null,crossings=Routes.Crossings(m.Region),
+        m.Bays, m.Passages, m.District,m.Region,exits=automatic?m.Exits:null,crossings=Routes.Crossings(m),
+        settlement=m.Settlement,
         rivals=m.Targets.Any(t=>t.Kind=="drone")?new{gear=m.RivalGear,m.RivalStats.Model, m.RivalStats.ReloadTime}:null,
         uniforms=m.Targets.Where(t=>t.Outfit!=null).Select(t=>Uniform(t,m)),
         p.Yaw, p.Pitch, spread = p.Stats.Model.Shotgun ? Simulation.Spread : 0
@@ -123,8 +130,9 @@ public static class Messages
         map.Complete, map.Drops, outing=map.Outing?.Snapshot(w.Locker),air=map.Air?.View(map),
         lines = map.Lines.Select(l => new { l.Id, l.X, l.Z, l.Running, l.Ready }),
         openGates = map.Passages.Where(d => d.Release != 0 && !map.Closed(d)).Select(d => d.Id),
-        players = w.Players.Values.Where(m => m.Zone == map.Id && w.Online.Contains(m.Id)).Select(p => new
+        players = w.Players.Values.Where(m => m.Zone == map.Id && RaidSites.Present(w,m)).Select(p => new
         {
+            connected=w.Online.Contains(p.Id),
             p.Id, x = Q(p.X), y = Q(p.Feet), z = Q(p.Z), p.Stance, air=p.Lift>0, yaw = Q(p.Yaw), pitch = Q(p.Pitch), aimDepth = Q(p.AimDepth), p.Cargo, p.Sample,
             ack=p.Keys.Seq, speed=Q(p.Pace), p.Health, body=p.Body?.View(),p.Dragging,p.Kits, p.Slots, p.Used, p.Parcel, p.BagRevision, down=Q(p.DownTime),
             action=p.Action==null?null:new{p.Action.Verb, p.Action.Id,p.Action.Duration,left=Q(p.Action.Left)},
@@ -136,7 +144,7 @@ public static class Messages
             moving = !p.Down && (p.Keys.Forward != 0 || p.Keys.Right != 0)
         }),
         targets = map.Targets.Select(t => new { t.Id, t.Kind,t.Chief, x = Q(t.X), y = Q(t.Y), z = Q(t.Z), t.Hp, t.MaxHp,
-            rival=t.Rival?.Pose(),down=t.Condition?.Unconscious==true,body=t.Condition?.View(), charge=Q(t.Rival?.Charge??0) }),
+            rival=t.Rival?.Pose(t),down=t.Condition?.Unconscious==true,body=t.Condition?.View(), charge=Q(t.Rival?.Charge??0) }),
         bolts = map.Bolts.Select(b => new { x = Q(b.X), y = Q(b.Y), z = Q(b.Z) }),
         beams = w.Beams.Where(b => b.Zone == map.Id).Select(b => b.Beam)
     });

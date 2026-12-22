@@ -10,8 +10,12 @@ public readonly record struct Waypoint(double X,double Z)
     public static Waypoint Home(Target t)=>new(t.HomeX,t.HomeZ);
 }
 
-public sealed class Navigation(Sector map)
+public sealed class Navigation(Sector map,int stance=0)
 {
+    Navigation? crouched,prone;
+    internal Navigation ForStance(int posture)=>posture switch {
+        1=>crouched??=new(map,1),2=>prone??=new(map,2),_=>this
+    };
     const int Stride=2048;
     static readonly (int dx,int dz)[] steps=[(1,0),(0,1),(-1,0),(0,-1),(1,1),(-1,1),(-1,-1),(1,-1)];
     readonly Dictionary<int,byte> adjacent=[];
@@ -20,7 +24,7 @@ public sealed class Navigation(Sector map)
     int revision=-1;
 
     public bool Free(Waypoint q)=>q.X>=.4 && q.Z>=.4 && q.X<=map.Width-.4 && q.Z<=map.Depth-.4 &&
-        Physics.Clear(map,q.X,q.Z);
+        Physics.Clear(map,q.X,q.Z,Locomotion.Height(stance));
     public double Ground(Waypoint q)=>map.District?.Height(q.X,q.Z)??0;
 
     // Sample the continuous segment, including the final part from a fractional position
@@ -34,11 +38,38 @@ public sealed class Navigation(Sector map)
         {
             double x=from.X+dx*(i-.5),z=from.Z+dz*(i-.5);
             if(x<.4 || z<.4 || x>map.Width-.4 || z>map.Depth-.4 ||
-                !Physics.WalkPoint(map,x,z,padding,out double next))return false;
+                !Physics.WalkPoint(map,x,z,padding,out double next,Locomotion.Height(stance)))return false;
             if(Math.Abs(next-y)>.28)return false;
             y=next;
         }
         return true;
+    }
+
+    // A horizontal graph node cannot distinguish a roof from the room underneath.
+    // Follow the current floor continuously for a direct approach over steps or decks.
+    internal bool SurfaceLine(Waypoint from,double floor,Waypoint to,out double endFloor)
+    {
+        endFloor=floor;
+        int n=Math.Max(1,(int)Math.Ceiling(from.Distance(to)/.18));
+        for(int i=1;i<=n;i++)
+        {
+            double x=from.X+(to.X-from.X)*i/n,z=from.Z+(to.Z-from.Z)*i/n;
+            if(x<.4 || z<.4 || x>map.Width-.4 || z>map.Depth-.4 ||
+                !Physics.Footing(map,x,z,endFloor,0,Locomotion.Height(stance),out var next,out _))return false;
+            endFloor=next;
+        }
+        return true;
+    }
+
+    internal bool PlanFromFloor(Waypoint from,double floor,Waypoint to,List<Waypoint> path)
+    {
+        if(map.District?.Stairs.Count>0 && SurfaceLine(from,floor,to,out _))
+        {
+            path.Clear();
+            path.Add(to);
+            return true;
+        }
+        return Plan(from,to,path);
     }
 
     static Waypoint Point(int key)=>new(key%Stride,key/Stride);

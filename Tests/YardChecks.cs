@@ -169,13 +169,7 @@ internal static class YardChecks
         }
         finally
         {
-            File.Delete(yardPath);
-            File.Delete(yardPath + ".tmp");
-            File.Delete(standardPath);
-            File.Delete(standardPath + ".tmp");
-            File.Delete(westPath);
-            File.Delete(westPath + ".tmp");
-            directory.Delete();
+            directory.Delete(true);
         }
     }
 

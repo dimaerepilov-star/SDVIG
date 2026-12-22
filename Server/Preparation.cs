@@ -52,8 +52,12 @@ public static partial class Salvage
         if(item==null)return Missing;
         if(!move)
         {
+            if(w.Rules!=null)
+            {
+                if(!BaseStorage.TryDeposit(w.Locker!,p,item,a.Box==0))return "Предмет не подходит или нет места.";
+            }
+            else Locker.Deposit(dest,item);
             p.Prepared.Remove(item);
-            Locker.Deposit(dest,item);
             return null;
         }
         var moved=item with {Col=a.Col,Row=a.Row,Turned=a.Flip};

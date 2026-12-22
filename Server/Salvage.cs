@@ -84,24 +84,69 @@ public static partial class Salvage
     }
     public static bool FitsPouch(Find item)=>!item.Issued && item.Owner==0 && item.Key is not ("metal" or "aid" or "parcel") && item.Width*item.Height<=2;
 
+    internal static Find Weapon(Locker vault,Sector map,Target target)
+    {
+        var kit=target.Outfit??map.RivalGear;
+        return target.HeldWeapon??=vault.Create(kit[0].Kind,parts:kit) with {
+            Title=PatrolKit.Inscription(target),
+            Source=target.Chief??(map.Region>0?Routes.Get(map.Region).Name:"Сектор "+map.Id)
+        };
+    }
+
+    internal static void SyncWeapon(World world,Sector map,Target t)
+    {
+        if(t.HeldWeapon is not {} held || t.Rival is not {Account:not null} r)return;
+        int loaded=Math.Clamp(r.Ammo,0,t.Appearance(map).Magazine);
+        int special=Math.Clamp(r.Special,0,loaded);
+        int wear=Math.Min(held.Integrity,world.Rules!.Integrity(PatrolKit.Condition(map,t)));
+        if(held.Loaded!=loaded || held.Special!=special || held.Integrity!=wear)
+            t.HeldWeapon=held with {Loaded=loaded,Special=special,Integrity=wear};
+    }
+
+    static Find? ReleasedWeapon(World w,Sector map,Target t)
+    {
+        // A permanent character can only hand over an instance it still owns.
+        if(t.Rival!.Account!=null)
+        {
+            SyncWeapon(w,map,t);
+            return t.HeldWeapon;
+        }
+        int loaded=Math.Clamp(t.Rival.Ammo,0,t.Appearance(map).Magazine);
+        return Weapon(w.Locker!,map,t) with {
+            Loaded=loaded,Special=Math.Clamp(t.Rival.Special,0,loaded),
+            Integrity=w.Rules?.Integrity(PatrolKit.Condition(map,t))??100
+        };
+    }
+
+    internal static int Disarm(World world,Sector map,Target target)
+    {
+        if(world.Locker==null || target.Rival!.Surrendered || target.Settled)return 0;
+        if(ReleasedWeapon(world,map,target) is not {} item)return 0;
+        map.Caches??=[];
+        map.Caches.Add(new Cache {Id=map.Caches.Select(c=>c.Id).DefaultIfEmpty().Max()+1,
+            Kind="left",Title="Оставленное оружие",X=target.X,Y=target.Y-Physics.Eye,Z=target.Z,Items=[item]});
+        target.HeldWeapon=null;
+        target.Rival.Ammo=0;
+        target.Rival.Special=0;
+        return map.Caches[^1].Id;
+    }
+
     public static void Retire(World w,Sector m,Target t)
     {
-        if(t.Settled)return;
+        if(t.Settled || t.Rival==null || t.Rival.Account!=null && t.Hp>0)return;
+        var held=t.HeldWeapon?.Id;
         if(t.Hp<=0)t.Settled=true;
         var vault=w.Locker!;
         m.Caches??=[];
         var kit=t.Outfit??m.RivalGear;
-        int loaded=Math.Clamp(t.Rival!.Ammo,0,t.Appearance(m).Magazine);
         var items=new List<Find>();
         if(t.Hp<=0)SupplyRun.Recover(m,t,items);
         var random=new Random(unchecked(m.Seed*397+t.Id*151+71));
         bool Drop(int chance)=>w.Rules?.Roll(chance,random.Next(10_000))??true;
         int Wear()=>w.Rules?.Integrity(random.Next(18,86))??100;
-        if(Drop(t.Chief==null?64:100))items.Add(vault.Create(kit[0].Kind,parts:kit,loaded:loaded) with
-        {
-            Integrity=w.Rules?.Integrity(PatrolKit.Condition(m,t))??100,Title=PatrolKit.Inscription(t),
-            Source=t.Chief??(m.Region>0?Routes.Get(m.Region).Name:"Сектор "+m.Id)
-        });
+        if(Drop(t.Chief==null?64:100) && !t.Rival!.Surrendered && !t.Rival.WeaponLost && ReleasedWeapon(w,m,t) is {} loot)
+            items.Add(loot);
+        if(t.Hp<=0)t.HeldWeapon=null;
         if(w.Rules==null)items.Add(vault.Create("vest"));
         else
         {
@@ -112,18 +157,45 @@ public static partial class Salvage
                 int wear=w.Rules.Integrity(t.Condition is {} state?(cut>=4?state.Helmet:state.Coat):baseline);
                 return vault.Create((cut>=4?"helm":"coat")+grade+cut) with {Integrity=wear,Ceiling=Math.Max(wear,random.Next(64,96))};
             }
-            if(Drop(52))items.Add(Clothing(t.Cut!=0?t.Cut:random.Next(1,4)));
-            if(t.Hat>0 && Drop(52))items.Add(Clothing(t.Hat));
-            if(Drop(40))items.Add(vault.Create("bandage"));
-            if(Drop(16))items.Add(vault.Create("splint"));
-            if(t.PackSize!=0 && Drop(35))items.Add(vault.Create(t.PackSize==6?"bag30":"bag20") with {Integrity=Wear()});
+            if(t.Rival.Account==null)
+            {
+                if(Drop(52))items.Add(Clothing(t.Cut!=0?t.Cut:random.Next(1,4)));
+                if(t.Hat>0 && Drop(52))items.Add(Clothing(t.Hat));
+                if(Drop(40))items.Add(vault.Create("bandage"));
+                if(Drop(16))items.Add(vault.Create("splint"));
+            }
+            if(t.Rival.Account is {} account)
+            {
+                if(account.Coat is {} coat && Drop(52))items.Add(coat with {Integrity=w.Rules.Integrity(coat.Integrity)});
+                if(account.Helmet is {} helmet && Drop(52))items.Add(helmet with {Integrity=w.Rules.Integrity(helmet.Integrity)});
+                account.Coat=account.Helmet=null;
+                if(account.Pack is {} owned)
+                {
+                    if(Drop(35))items.Add(owned with {Integrity=w.Rules.Integrity(owned.Integrity)});
+                    account.Pack=null;
+                    t.PackSize=0;
+                }
+            }
+            else if(t.PackSize!=0 && Drop(35))items.Add(vault.Create(t.PackSize==6?"bag30":"bag20") with {Integrity=Wear()});
         }
-        if(Drop(80))items.Add(vault.Create(w.Rules==null?"ammo":GameCatalog.Family(kit),5+t.Id%7));
+        if(t.Rival.Account!=null)
+        {
+            if(t.Rival.Supplies is {} supplies)
+            {
+                foreach(var stack in supplies.Items)
+                    if(Drop(GameCatalog.Ammo(stack.Key)?80:40))items.Add(stack.Loose() with {Issued=false});
+                supplies.Items.Clear();
+            }
+            t.Rival.Ammo=t.Rival.Special=0;
+        }
+        else if(Drop(80))items.Add(vault.Create(w.Rules==null?"ammo":GameCatalog.Family(kit),5+t.Id%7));
         items.Add(vault.Create("metal",2));
         m.Caches.Add(new Cache{
             Id=m.Caches.Count+1,Kind="pack",Title=t.Chief==null?"Снаряжение соперника":"Сумка · "+t.Chief,X=t.X,Y=t.Y-Physics.Eye,Z=t.Z,
             Items=items
         });
+        if(t.Rival.Account!=null)m.Patrols![0].Record(m,"retired",t.Id,
+            held is int id?new(id,null,0,items.Count(i=>i.Id==id)):null);
     }
     public static Cache? Nearby(Player p,Sector m)
     {

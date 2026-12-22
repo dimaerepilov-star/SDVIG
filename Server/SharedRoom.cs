@@ -7,7 +7,8 @@ namespace Sdvig;
 
 // The campaign always starts on loopback. Opening this second listener is
 // an explicit action by a local player. Both listeners serve the same Session.
-public sealed class SharedRoom(Session session, int port, int seed, Guid worldId, bool isolated, bool selfCheck) : IAsyncDisposable
+public sealed class SharedRoom(Session session, int port, int seed, Guid worldId, bool isolated, bool selfCheck,
+    string? allowedAddress=null) : IAsyncDisposable
 {
     readonly SemaphoreSlim change = new(1,1);
     WebApplication? guest;
@@ -17,9 +18,15 @@ public sealed class SharedRoom(Session session, int port, int seed, Guid worldId
 
     public bool Open => Volatile.Read(ref guest) != null;
 
-    ShiftAddress.Route[] Available() => isolated
-        ? [new("На этом ПК",ShiftAddress.Local)]
-        : ShiftAddress.Interfaces();
+    internal static bool HasInterface(string address)=>ShiftAddress.Interfaces().Any(r=>r.ip==address);
+
+    ShiftAddress.Route[] Available()
+    {
+        if(isolated)return [new("На этом ПК",ShiftAddress.Local)];
+        var routes=ShiftAddress.Interfaces();
+        // Recheck on every open. A removed interface must not fall back to another one.
+        return allowedAddress==null ? routes : routes.Where(r=>r.ip==allowedAddress).ToArray();
+    }
 
     public async Task<byte[]> Handle(Command cmd, CancellationToken stop)
     {

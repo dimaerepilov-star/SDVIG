@@ -5,7 +5,7 @@ namespace Sdvig.Yard
 {
     public sealed partial class YardCoop
     {
-        enum TitlePage { Home, Create, Load, Visit, Settings }
+        enum TitlePage { Home, Create, Load, Visit, Settings, Profile, Feedback }
         TitlePage titlePage;
         bool front,usesTitle,inviteAfterStart;
         WorldSlot draft;
@@ -48,7 +48,12 @@ namespace Sdvig.Yard
         }
         void BackToTitle()
         {
-            if(titlePage==TitlePage.Settings)walk.Mix.Save();
+            if(titlePage==TitlePage.Settings || titlePage==TitlePage.Profile)
+            {
+                walk.Mix.Save();
+                if(walk.Mix.ProfileError!=null) { error=walk.Mix.ProfileError;titlePage=TitlePage.Home;return; }
+            }
+            attachReport=false;
             error=null;
             clearFocus=true;
             titlePage=TitlePage.Home;
@@ -112,10 +117,14 @@ namespace Sdvig.Yard
                     case TitlePage.Visit:VisitMenu(x,y+103);break;
                     case TitlePage.Load:TitleLoad(x,y+106);break;
                     case TitlePage.Create:TitleCreate(x,y+106);break;
+                    case TitlePage.Profile:ProfileMenu(x,y);break;
+                    case TitlePage.Feedback:FeedbackMenu(x,y);break;
                     case TitlePage.Settings:
                         Text(x,y+120,560,51,"Звук и камера",30,Paper);
                         DrawMixer(x,y+197,PaneWidth,true);
                         if(Button(new Rect(x,y+513,PaneWidth,50),"Сохранить и вернуться",true))BackToTitle();
+                        if(Button(new Rect(x,y+575,278,44),"Профиль настроек")) { titlePage=TitlePage.Profile;error=walk.Mix.ProfileError; }
+                        if(Button(new Rect(x+292,y+575,278,44),"Обратная связь")) { walk.Mix.Save();titlePage=TitlePage.Feedback;attachReport=false;error=null; }
                         break;
                 }
                 if(titlePage!=TitlePage.Visit && error!=null)RoomLines(x,y+647,error,Warn,15,51);

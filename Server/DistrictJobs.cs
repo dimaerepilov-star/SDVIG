@@ -12,6 +12,33 @@ public static class DistrictJobs
 {
     static readonly string[] Items=["wire","bolts","cloth"];
     static readonly string[] Previous=["relay","drone","sorting"];
+    static readonly Ingredient[] SettlementRewards=[new("aid",1),new("bandage",1)];
+
+    public static bool ValidRewards(World w)=>w.Players.Values.All(p=>p.DistrictRewards is not {} pending ||
+        w.Rules!=null && w.Jobs!=null && pending.Count==pending.Distinct().Count() &&
+        pending.All(id=>id>0 && id<w.NextMap && !p.Accepted.Contains(id) && !w.Jobs.Any(j=>j.Id==id)));
+
+    public static object? Rewards(Player p)=>p.Zone==0?p.DistrictRewards?.Select(id=>new {id,options=SettlementRewards}):null;
+
+    public static string? ClaimReward(World w,Player p,int id,string key)
+    {
+        if(p.Zone!=0 || w.Rules==null || w.Locker is not {} locker)
+            return "Награду можно забрать на базе.";
+        if(p.DistrictRewards is not {} pending || !pending.Contains(id))
+            return "Нет доступной личной награды за этот контракт.";
+        if(SettlementRewards.FirstOrDefault(option=>option.Key==key) is not {} choice)
+            return "Выберите предмет из списка наград.";
+        // Reserve the next id only after the whole item fits without merging.
+        var reward=new Find(locker.Next,choice.Key,choice.Qty){RewardOwner=p.Id};
+        if(!BaseStorage.TryDeposit(locker,p,reward,false,preserveId:true))
+            return "Освободите место в личном схроне.";
+        locker.Next++;
+        pending.Remove(id);
+        if(pending.Count==0)p.DistrictRewards=null;
+        p.BagRevision++;
+        w.Changed=true;
+        return null;
+    }
 
     public static void Migrate(World w)
     {
@@ -89,6 +116,9 @@ public static class DistrictJobs
             if(j.Count<j.Required)continue;
             var participants=w.Players.Values.Where(q=>q.Accepted.Contains(j.Id)).Select(q=>q.Id).ToHashSet();
             w.RewardContract(j.Id,Previous[Array.IndexOf(Items,j.Goal)],j.Reward,participants);
+            if(j is {Goal:"cloth",Region:SettlementCampaign.Region})
+                foreach(var member in w.Players.Values.Where(q=>participants.Contains(q.Id)))
+                    (member.DistrictRewards??=[]).Add(j.Id);
             int next=j.Region%Routes.All.Length+1;
             w.Jobs[i]=new(w.NextMap++,j.Goal,next,j.Required,j.Reward);
         }

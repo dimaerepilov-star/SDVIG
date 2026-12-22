@@ -29,7 +29,7 @@ namespace Sdvig.Yard
 #pragma warning restore 0649
         RoomView room;
         Person[] roster=Array.Empty<Person>();
-        string guestInvite="",previousInvite="",roomNote,proofInvitation;
+        string guestInvite="",roomNote,proofInvitation;
         bool openOnArrival,waitingRoom,startWest,saveOk=true,clearFocus;
         int selectedRoute,pingSerial,online,latency=-1,framesMeasured,measuredFps;
         long lastBytesIn,lastBytesOut;
@@ -75,7 +75,10 @@ namespace Sdvig.Yard
         void VisitShift()
         {
             var raw=guestInvite.Trim();
-            if(!ShiftAddress.Parse(raw,out _,out _,out var problem)){error=problem;return;}
+            if(!ShiftAddress.Parse(raw,out var endpoint,out var code,out var problem)){error=problem;return;}
+            LoadInvitationHistory();
+            if(code.Length==0 && invitationHosts.Contains(endpoint))
+            {error="Для входа из истории нужно действующее приглашение.";return;}
             if(Playing)Leave();
             expectedWorld=null;
             address=raw;
@@ -86,7 +89,7 @@ namespace Sdvig.Yard
         {
             if(!string.IsNullOrEmpty(access))
             {
-                previousInvite=address;
+                RememberEndpoint(host);
                 guestInvite="";
             }
             nextPing=0;
@@ -117,7 +120,7 @@ namespace Sdvig.Yard
         {
             if(type=="roomClosed")
             {
-                previousInvite=guestInvite="";
+                guestInvite="";
                 Leave("Хозяин закрыл вход. Для продолжения попроси новое приглашение.");
                 return true;
             }

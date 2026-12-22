@@ -53,8 +53,12 @@ static partial class Online
                 var member=team.EnumerateArray().Single(m=>N(m,"id")==players[winner].Id);
                 foreach(string key in new[]{"standby","standbyLoan","activeSlot","loanLinks","tool","stash"})
                     Check(!member.TryGetProperty(key,out _),"private team field "+key);
-                return N(member,"cut")==cut && member.GetProperty("gear").GetRawText()==
-                    System.Text.Encoding.UTF8.GetString(Messages.Pack(active?tool.Parts!:LoadoutDraft.Free()));
+                if(N(member,"cut")!=cut)return false;
+                var gear=member.GetProperty("gear");
+                if(active)return gear.GetRawText()==System.Text.Encoding.UTF8.GetString(Messages.Pack(tool.Parts!));
+                return gear.GetArrayLength()==1 && N(gear[0],"id")==0 &&
+                    gear[0].GetProperty("kind").GetString()=="shift" &&
+                    N(gear[0],"wear")==100-LoadoutDraft.LoanIntegrity;
             });
         }
         using(var host=Start(port,save.SavePath,executable,false,"--campaign"))

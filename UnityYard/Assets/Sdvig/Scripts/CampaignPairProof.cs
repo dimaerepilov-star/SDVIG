@@ -12,7 +12,7 @@ namespace Sdvig.Yard
         [Serializable] sealed class Trail { public Vector2[] points; public int id; }
         [Serializable] sealed class RouteFile { public Trail[] trails; }
 
-        IEnumerator FollowTrail(Trail trail)
+        IEnumerator FollowTrail(Trail trail,bool walkOnly=false)
         {
             foreach(var end in trail.points)
             {
@@ -31,7 +31,7 @@ namespace Sdvig.Yard
                     float distance=diff.magnitude;
                     if(distance<.2f){game.Move(0,0,false,false);break;}
                     game.Look(Mathf.Atan2(diff.x,-diff.y)*Mathf.Rad2Deg,5);
-                    game.Move(Mathf.Clamp(distance*1.45f,.25f,1),0,distance>1.55f,false);
+                    game.Move(walkOnly?1:Mathf.Clamp(distance*1.45f,.25f,1),0,!walkOnly && distance>1.55f,false);
                     var at=Time.unscaledTime;
                     while(!testingDone && game?.player==p && Time.unscaledTime-at<.18f)yield return null;
                 }

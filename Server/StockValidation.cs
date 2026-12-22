@@ -17,7 +17,7 @@ public static partial class Salvage
         int[] Links(Part[] current)=>candidates.Where(item=>!LoadoutDraft.Issued(current) && Replacement(w,current,item,out _,out _)==null)
             .Concat(stacks.Where(item=>w.Rules==null || FieldSupply.Matches(current,item) && (!item.Issued || LoadoutDraft.Issued(current))))
             .Select(item=>item.Id).ToArray();
-        object View(Find item)=>new{links=item.Assembly?Links(item.Parts!):null,item.Id,item.Key,item.Integrity,item.Ceiling,item.Trips,item.Title,item.Source,service=Wardrobe.Fee(item,w.BaseLevel),item.Brought,item.Origin,price=Goods.Worth(item),item.Qty,item.Col,item.Row,item.Turned,parts=Messages.Worn(item.Parts,item.Integrity),item.Loaded,item.Special,item.Feed,item.Platform,item.Stored,item.Issued,
+        object View(Find item)=>new{links=item.Assembly?Links(item.Parts!):null,item.Id,item.Key,item.Integrity,item.Ceiling,item.Trips,item.Title,item.Source,service=Wardrobe.Fee(item,w.BaseLevel),item.Brought,item.Origin,price=Goods.LocalBuyback(item),item.Qty,item.Col,item.Row,item.Turned,parts=Messages.Worn(item.Parts,item.Integrity),item.Loaded,item.Special,item.Feed,item.Platform,item.Stored,item.Issued,
             profile=item.Assembly && Armory.Validate(item.Parts!,w.Research)==null?Armory.Describe(item.Parts!,true):null,
             returnTo=item.Owner==0?"":w.Players.Values.Single(q=>q.Id==item.Owner).Name,grams=CarryLoad.Weigh(item)};
         var active=InSlot(p,p.ActiveSlot);
@@ -25,7 +25,10 @@ public static partial class Salvage
             type="stock",p.Zone,equippedLinks=Links(p.Gear),rev=p.BagRevision,ver=home?w.Locker!.Revision:bin?.Revision??0,
             box=bin?.Id??0,risk=bin?.Risk??0,title=home?"Общий склад":bin?.Title??"",width=p.PackWidth,
             height=p.PackWidth==6?5:4,bag=(bag?.Items??[]).Select(View),
-            personal=(home?p.Stash:[]).Select(View),
+            stashLevel=home?w.Locker!.StashLevels.GetValueOrDefault(p.Id):0,
+            warehouseLevel=home?w.Locker!.WarehouseLevel:0,
+            returns=home && w.Locker!.Returns.TryGetValue(p.Id,out var waiting)?waiting.Select(View):null,
+            personal=(home && w.Rules!=null?BaseStorage.Layout(p.Stash,10+2*w.Locker!.StashLevels.GetValueOrDefault(p.Id)):home?p.Stash:[]).Select(View),
             items=available.Select(View),
             deposit=bin!=null && bin.Kind is not ("loose" or "lost" or "airdrop"),hidden=bin?.Hidden??0,searching=p.SearchBox!=0 && p.SearchBox==bin?.Id,
             load=CarryLoad.Of(p,bag),
@@ -52,17 +55,24 @@ public static partial class Salvage
         Require(locker.DutyPaid>=0 && locker.DutyPaid<=ShiftDuty.Number(w));
         Require(w.Home!=null && locker.Next>0 && locker.Revision>0 && locker.Orders?.Valid()==true);
         Require(locker.Projects!=null && locker.Projects.All(key=>Production.Recipes.Any(r=>r.Project && r.Key==key)));
+        Require(locker.Clinic?.Valid(locker)==true);
         Require(locker.OrderKey!=null && (locker.OrderKey.Length==0 ||
             Production.Recipes.Any(r=>r.Key==locker.OrderKey) && !locker.Projects!.Contains(locker.OrderKey)));
         var players=w.Players.Values.Select(p=>p.Id).ToHashSet();
         Require(players.Count==w.Players.Count && players.All(id=>id>0));
         var seen=new HashSet<int>();
-        void Item(Find? value,bool field=false,bool worn=false)
+        void Item(Find? value,bool field=false,bool worn=false,int rewardOwner=0)
         {
             if(value==null || value.Key==null || !Goods.ByKey.TryGetValue(value.Key,out var def))
                 throw new InvalidDataException("Неизвестный предмет на складе.");
+            StashCases.Validate(w,value,entry=>Item(entry,rewardOwner:rewardOwner));
             Require(value.Key is not ("shift" or "bag16") && (def.PackWidth==0 || w.Rules!=null) && value.Id>0 && value.Id<locker.Next && seen.Add(value.Id) && value.Qty>=1 && value.Qty<=def.Cap);
             Require(value.Origin==0 || Routes.Known(value.Origin));
+            Require(value.RewardOwner==0 || w.Rules!=null && value.RewardOwner==rewardOwner &&
+                value.Key is ("aid" or "bandage") && value.Owner==0 && !value.Issued && value.Origin==0);
+            if(value.Purchase is {} receipt)
+                Require((receipt.Region==0 || Routes.Known(receipt.Region)) && receipt.BasePrice is >0 and <=10000000 &&
+                    receipt.Paid is >0 and <=13000000 && receipt.Quantity>0 && receipt.Quantity<=def.Cap);
             Require(value.Integrity>=0 && value.Integrity<=value.Ceiling && value.Ceiling<=100 && (!value.Brought || field && w.Rules?.KeepGear==true && value.Owner==0 && !value.Issued));
             Require(!value.FieldFind || (worn || field) && w.Rules!=null && !value.Brought &&
                 !value.Issued && value.Owner==0 && Wearable(value));
@@ -95,22 +105,48 @@ public static partial class Salvage
             Require(value.Special>=0 && value.Special<=Math.Max(0,value.Loaded) &&
                 (value.Feed==null || def.Slot==4 && value.Loaded>0 && GameCatalog.Families.Contains(value.Feed)));
         }
-        void Collection(List<Find>? items,bool field=false)
+        void Collection(List<Find>? items,bool field=false,int rewardOwner=0)
         {
             if(items==null)throw new InvalidDataException("Список инвентаря отсутствует.");
-            foreach(var item in items)Item(item,field);
+            foreach(var item in items)Item(item,field,rewardOwner:rewardOwner);
+        }
+        void Supplier(PatrolOutfitter supplier)
+        {
+            Require(supplier.Receipts>=0 && supplier.Stock is {Count:<=2} && supplier.Ammunition is {Count:<=10});
+            foreach(var pack in supplier.Stock!){Item(pack);Require(pack.Key is "bag20" or "bag30");}
+            foreach(var stack in supplier.Ammunition!)
+            {
+                Item(stack);
+                Require(GameCatalog.Ammo(stack.Key) && Factions.Lots.Any(l=>l.Shop==2 && l.Key==stack.Key && l.Qty==stack.Qty));
+            }
+        }
+        if(locker.PendingSupplier is {} pending)
+        {
+            Require(w.Rules!=null && pending.Delivery==null && pending.RunResult=="" &&
+                !w.Maps.Values.Any(m=>m.Patrols?.Any(g=>g.Outfitter!=null)==true));
+            Supplier(pending);
         }
         void CheckLot(Consignment lot)
         {
             if(lot==null)throw new InvalidDataException("Поставка отсутствует.");
             Item(lot.Item);
-            Require(Routes.Known(lot.Region) && lot.Price is >=1000 and <=10000000 && lot.Price%1000==0 &&
-                LocalTrade.TradeGood(lot.Item) && Factions.Buyer(lot.Item.Type)==lot.Shop);
+            bool source=lot.SuppliedByPlayer?Factions.SaleGood(lot.Item):
+                lot.Price>=1000 && lot.Price%1000==0 && LocalTrade.TradeGood(lot.Item);
+            Require(lot.Region==0 || Routes.Known(lot.Region));
+            Require(source && lot.Price is >0 and <=10000000 && Factions.Buyer(lot.Item.Type)==lot.Shop);
+        }
+        Require(locker.WarehouseLevel is >=0 and <=3 && locker.StashLevels.All(entry=>entry.Value is >=0 and <=10 && w.Players.Values.Any(p=>p.Id==entry.Key)));
+        foreach(var entry in locker.Returns)
+        {
+            Require(w.Players.Values.Any(p=>p.Id==entry.Key));
+            Collection(entry.Value);
         }
         Collection(locker.Items);
-        if(locker.Trade is not {Inbound:{Count:<=24},Ties:{Length:6}} trade ||
+        if(locker.Trade is not {Inbound:{},Ties:{Length:6}} trade ||
             trade.Ties.Any(value=>value is <-100 or >100))throw new InvalidDataException("Сохранение поставок повреждено.");
         foreach(var lot in trade.Inbound)CheckLot(lot);
+        Require(trade.Inbound.Count(lot=>lot.SuppliedByPlayer)<=LocalTrade.InboundLimit &&
+            trade.Inbound.Count(lot=>!lot.SuppliedByPlayer)<=LocalTrade.InboundLimit);
         Require(locker.Dispatch is {Serial:>=0,Rolls:>=0} && (w.Rules!=null || !locker.Dispatch.Accepted));
         foreach(var p in w.Players.Values)
         {
@@ -125,14 +161,14 @@ public static partial class Salvage
             Require(w.Rules==null?p.Draft==null:p.Draft is {Length:>0} && p.DraftRevision>0 && Armory.Validate(p.Draft,w.Research)==null &&
                 (p.Trophy!=null || LoadoutDraft.Issued(p.Gear)));
             Require(p.PackWidth is >=4 and <=6 && (p.Grid==null)==(p.Zone<=0));
-            Collection(p.Stash);
-            Collection(p.Prepared);
+            Collection(p.Stash,rewardOwner:p.Id);
+            Collection(p.Prepared,rewardOwner:p.Id);
             var ready=new Backpack{Width=p.PackWidth,Items=p.Prepared};
             Require(p.Prepared.All(i=>i.Key is not ("metal" or "parcel") && ready.Fits(i,i.Id)) &&
                 (w.Rules!=null || ready.Remaining("aid")>=1) && (p.Grid==null || p.Prepared.Count==0));
             if(p.Grid is {} b)
             {
-                Collection(b.Items,true);
+                Collection(b.Items,true,rewardOwner:p.Id);
                 Require(b.Secured==0 || p.Pouch!=null && b.Items.Any(i=>i.Id==b.Secured && FitsPouch(i)));
                 Require(b.Width==p.PackWidth && b.Items.All(i=>b.Fits(i,i.Id)) && b.Total("aid")==p.Kits &&
                     b.Total("metal")==p.Cargo && b.Total("parcel")== (p.Parcel?1:0));
@@ -163,18 +199,32 @@ public static partial class Salvage
             if(m.Air is {} air)Require(w.Rules!=null && air.Manifest<=locker.Dispatch.Rolls && air.Valid(m));
             foreach(var group in m.Patrols??[])
             {
+                if(group.Outfitter is {} store)
+                {
+                    Require(m.Region==1 && group.Id==1 && store.Receipts>=0 && store.Stock is {Count:<=2});
+                    Require(store.RunResult is "" or "active" or "unavailable" or "delivered" or "interrupted");
+                    Require((store.RunResult=="active")==(group.Errand?.Background==true));
+                    Require(store.DeliveryBudget==(store.RunResult=="delivered"?0:8000));
+                    Require((store.Delivery!=null)==(store.RunResult=="delivered"));
+                    if(store.Delivery is {} delivery)
+                    {
+                        Item(delivery);
+                        Require(LocalTrade.TradeGood(delivery) && m.Targets.Any(t=>t.Id==store.CompletedBy && t.Rival?.Account!=null));
+                    }
+                    Supplier(store);
+                }
                 if(group.Errand is not {} run)continue;
                 var carrier=m.Targets.FirstOrDefault(t=>t.Id==run.Carrier);
-                Require(w.Rules!=null && Routes.Known(m.Region) && group.Dispatched && carrier is {Hp:>0,PackSize:5 or 6} &&
+                Require(w.Rules!=null && Routes.Known(m.Region) && (run.Background?group.Outfitter?.RunResult=="active":group.Dispatched) && carrier is {Hp:>0,PackSize:5 or 6} &&
                     carrier.Rival?.Team==group.Id && run.Box>=1 && run.Box<=m.Caches?.Count &&
                     double.IsFinite(run.Deadline+run.Look) && run.Look is >=0 and <=2.61 &&
                     run.Shelf==new Waypoint(m.Caches[run.Box-1].X,m.Caches[run.Box-1].Z) &&
-                    run.Shelf.Distance(run.Approach)<=2.4 && Routes.Crossings(m.Region).Any(c=>c.X==run.Exit.X && c.Z==run.Exit.Z) &&
+                    run.Shelf.Distance(run.Approach)<=2.4 && (run.Background?run.Exit==group.Stops[0]:Routes.Crossings(m).Any(c=>c.X==run.Exit.X && c.Z==run.Exit.Z)) &&
                     run.Item>0 && run.Item<locker.Next && run.Bag is {Secured:0,Items:{Count:<=1}} && run.Bag.Width==carrier.PackSize);
                 foreach(var piece in run.Bag.Items)
                 {
                     Item(piece);
-                    Require(piece.Id==run.Item && LocalTrade.TradeGood(piece) && run.Bag.Fits(piece,piece.Id));
+                    Require(piece.Id==run.Item && (LocalTrade.TradeGood(piece) || !run.Background && SupplyRun.RegionalMaterial(piece,m.Region)) && run.Bag.Fits(piece,piece.Id));
                 }
             }
             if(m.Caches==null)continue;
@@ -195,7 +245,32 @@ public static partial class Salvage
                 if(box.Kind=="loose")Require(box.Items.Count<=1 && box.Items.All(i=>i.Key is "lamp" or "wire" or "bolts" or "powerCell" or "airFilter" or "seal"));
             }
             foreach(var t in m.Targets)
+            {
+                if(t.Rival?.Account is {} account)
+                {
+                    Require(t.Rival.Team==1 && m.Patrols?.FirstOrDefault()?.Outfitter!=null && account.Rubles>=0 && account.Rank is >=-100 and <=100);
+                    Require(account.Bought!=null && account.Bought.All(pair=>Factions.Lots.Any(l=>l.Shop==2 &&
+                        l.Code==pair.Key && pair.Value>0 && pair.Value<=l.Limit && (!l.Basic || pair.Value<=Relations.BaseReserve))));
+                    if(account.Coat is {} coat){Item(coat);Require(coat.Key==$"coat{t.Grade}{t.Cut}" && !t.Settled);}
+                    if(account.Helmet is {} helmet){Item(helmet);Require(helmet.Key==$"helm{t.Grade}{t.Hat}" && !t.Settled);}
+                    if(t.HeldWeapon is {} weapon)
+                    {
+                        Require(!t.Rival.Surrendered && !t.Settled && weapon.Loaded>=-1 && Goods.ByKey.ContainsKey(weapon.Key) && weapon.Assembly);
+                        Item(weapon.Loaded<0?weapon with {Loaded=0}:weapon);
+                    }
+                    if(t.Rival.Supplies is {} kit)
+                    {
+                        Require(kit.Width is 5 or 6 && kit.Items!=null);
+                        foreach(var stack in kit.Items!)
+                        {
+                            Require((GameCatalog.Ammo(stack.Key) || stack.Key is "aid" or "radio") && kit.Fits(stack,stack.Id));
+                            Item(stack with {Issued=false});
+                        }
+                    }
+                    if(account.Pack is {} pack){Item(pack);Require((pack.Key is "bag20" or "bag30") && pack.Type.PackWidth==t.PackSize);}
+                }
                 if(t.Outfit!=null)Require(t.Rival!=null && Armory.Validate(t.Outfit,w.Research)==null);
+            }
         }
     }
 }

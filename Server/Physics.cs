@@ -33,20 +33,20 @@ public static class Physics
     }
 
     // Ground-only paths used for initial placements and flat navigation stay off stairwells.
-    public static bool Clear(Sector map, double x, double z)
+    public static bool Clear(Sector map, double x, double z,double height=1.79)
     {
-        if (map.District is not {} site) return Free(map,x,0,z);
+        if (map.District is not {} site) return Free(map,x,0,z,height);
         foreach (var s in site.Stairs)
             if ((s.From==0 || s.To==0) && s.Contains(x,z,Radius)) return false;
-        return Free(map,x,site.Height(x,z),z);
+        return Free(map,x,site.Height(x,z),z,height);
     }
 
-    internal static bool WalkPoint(Sector map,double x,double z,double padding,out double floor)
+    internal static bool WalkPoint(Sector map,double x,double z,double padding,out double floor,double height=1.79)
     {
         floor=map.District?.Height(x,z)??0;
         if(map.District is {} site)foreach(var s in site.Stairs)
             if((s.From==0 || s.To==0) && s.Contains(x,z,Radius+padding))return false;
-        return Free(map,x,floor,z,margin:padding);
+        return Free(map,x,floor,z,height,padding);
     }
 
     public static bool Stand(Sector map,double x,double z,double previous,out double y)=>

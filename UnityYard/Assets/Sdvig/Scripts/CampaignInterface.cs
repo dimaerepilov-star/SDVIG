@@ -101,17 +101,27 @@ namespace Sdvig.Yard
             Text(738-w*.5f,y,w-36,43,caption,17,tint,Mid);
         }
 
-        public void Draw()
+        void InitTextStyle()
         {
             textStyle??=new GUIStyle(GUI.skin.label){font=walk.lettering,clipping=TextClipping.Clip,richText=false,padding=new RectOffset()};
+        }
+
+        Matrix4x4 FieldGuiMatrix()
+        {
+            ui=Mathf.Min(Screen.width/1440f,Screen.height/810f);
+            left=(Screen.width/ui-1440)/2;top=(Screen.height/ui-810)/2;
+            return Matrix4x4.TRS(new Vector3(left*ui,top*ui,0),Quaternion.identity,Vector3.one*ui);
+        }
+
+        public void Draw()
+        {
+            InitTextStyle();
             inputStyle??=new GUIStyle(GUI.skin.textField){font=walk.lettering,fontSize=18,richText=false,
                 alignment=Left,padding=new RectOffset(12,12,1,1),normal={background=null,textColor=Paper},
                 hover={background=null,textColor=Paper},focused={background=null,textColor=Paper},active={background=null,textColor=Paper}};
             if(unfocus){GUI.FocusControl(null);unfocus=false;}
-            ui=Mathf.Min(Screen.width/1440f,Screen.height/810f);
-            left=(Screen.width/ui-1440)/2;top=(Screen.height/ui-810)/2;
             var saved=GUI.matrix;
-            GUI.matrix=Matrix4x4.TRS(new Vector3(left*ui,top*ui,0),Quaternion.identity,Vector3.one*ui);
+            GUI.matrix=FieldGuiMatrix();
             if(collection){DrawCollection();GUI.matrix=saved;return;}
             Event layout=null;
             if(host.CampaignTesting && host.proofClick!=null && Event.current.type==EventType.Layout)

@@ -24,6 +24,7 @@ namespace Sdvig.Yard
         readonly System.Collections.Generic.Dictionary<int,float> contactTime=new System.Collections.Generic.Dictionary<int,float>();
         readonly (int id,Vector3 offset)[] attached=new (int,Vector3)[64];
         public int PlateCount {get;private set;}
+        public int ContactSounds {get;private set;}
         void RockPlate(int id,Transform plate)
         {
             if(!contactTime.TryGetValue(id,out float time))return;
@@ -95,7 +96,7 @@ namespace Sdvig.Yard
         {
             var end=P(mark.tx,mark.ty,mark.tz);
             var difference=end-mark.Pos;
-            if(!walk.Muted && walk.Mix.Effects>0)
+            if(!mark.silent && !walk.Muted && walk.Mix.Effects>0)
             {
                 if(!ring)
                 {
@@ -105,7 +106,8 @@ namespace Sdvig.Yard
                 }
                 ring.panStereo=Mathf.Clamp(walk.view.transform.InverseTransformPoint(end).x*.07f,-.6f,.6f);
                 ring.pitch=mark.hit?1f+.026f*Mathf.Sin(EndMarks*2.1f):.75f;
-                ring.PlayOneShot(mark.hit?board:art.Sound("burst"),walk.Mix.Effects*(mark.hit?.30f:.16f));
+                ring.PlayOneShot(mark.hit?board:art.Sound("burst"),walk.Mix.Effects*(mark.hit?.09f:.06f));
+                ContactSounds++;
             }
             EndMarks++;
             int spot=nextImpact;
@@ -185,5 +187,6 @@ namespace Sdvig.Yard
         internal int RedMarks=>view.RedMarks;
         internal int EndMarks=>view.EndMarks;
         internal int PlateCount=>view.PlateCount;
+        internal int ContactSounds=>view.ContactSounds;
     }
 }

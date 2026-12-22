@@ -10,8 +10,50 @@ internal static class RaidSites
         w.Players.Values.Any(q=>q!=except && (q.Zone==map.Id ||
             map.Region!=0 && w.Rules!=null && w.Maps.TryGetValue(q.Zone,out var current) && current.Region!=0));
 
-    // Disconnected raiders resume at the same coordinates. Prefer an empty
-    // spot, but don't let offline players block every entrance indefinitely.
+    // ShiftTicks stops on an empty server. Presence never grants input or a simulation turn.
+    internal static bool Present(World w,Player p)=>w.Online.Contains(p.Id) || p.PresentUntil>w.ShiftTicks;
+
+    // Search in increasing Euclidean distance on a local grid. Keep the saved
+    // elevation on stairs and low props, without calling Enter or refilling gear.
+    static readonly (double X,double Z)[] NearbyPoints=(
+        from x in Enumerable.Range(-20,41)
+        from z in Enumerable.Range(-20,41)
+        let distance=x*x+z*z
+        where distance<=400
+        orderby distance
+        select (x*Physics.Radius/2,z*Physics.Radius/2)).ToArray();
+
+    internal static void Resume(World w,Player p,Sector map)
+    {
+        bool Place(double x,double z,double previous,double support)
+        {
+            if(x<Physics.Radius || z<Physics.Radius || x>map.Width-Physics.Radius || z>map.Depth-Physics.Radius ||
+                !Physics.Footing(map,x,z,previous,support,p.BodyHeight,out double y,out double perch))return false;
+            bool Overlaps(double a,double h,double b)=>Math.Abs(h-y-perch)<p.BodyHeight &&
+                Physics.Distance(a,b,x,z)<2*Physics.Radius;
+            if(w.Players.Values.Any(q=>q!=p && q.Zone==map.Id && Present(w,q) && Overlaps(q.X,q.Feet,q.Z)) ||
+                map.Targets.Any(t=>t.Hp>0 && t.Rival!=null && Overlaps(t.X,t.Y,t.Z)))return false;
+            p.X=x;p.Y=y;p.Z=z;p.Perch=perch;
+            return true;
+        }
+        foreach(var (dx,dz) in NearbyPoints)
+            if(Place(p.X+dx,p.Z+dz,p.Y,p.Perch))return;
+        var (entryX,entryZ)=(map.StartX,map.StartZ);
+        if(p.EntryFrom!=0 && Routes.Crossings(map).FirstOrDefault(g=>g.Id==p.EntryFrom) is {} gate)
+        {
+            entryX=gate.X+(gate.Side==1?-4.5:gate.Side==3?4.5:0);
+            entryZ=gate.Z+(gate.Side==0?4.5:gate.Side==2?-4.5:0);
+        }
+        foreach(var (dx,dz) in NearbyPoints)
+        {
+            var x=entryX+dx;var z=entryZ+dz;
+            if(Place(x,z,map.District?.Height(x,z)??0,0))return;
+        }
+        // A blocked crossing can still use the district's normal spawn.
+        (p.X,p.Z)=Arrival(w,p,map,map.StartX,map.StartZ,World.RaidArrivalOffsets);
+        p.Y=map.District?.Height(p.X,p.Z)??0;p.Perch=0;
+    }
+
     internal static (double X,double Z) Arrival(World w,Player p,Sector map,double x,double z,
         IEnumerable<(double X,double Z)> offsets,double spacing=.94)
     {
@@ -21,7 +63,7 @@ internal static class RaidSites
             double a=x+dx,b=z+dz;
             if(map.Id>0 && !Physics.Clear(map,a,b))continue;
             bool Nearby(Player q)=>q!=p && q.Zone==map.Id && Physics.Distance(q.X,q.Z,a,b)<spacing;
-            if(w.Players.Values.Any(q=>w.Online.Contains(q.Id) && Nearby(q)))continue;
+            if(w.Players.Values.Any(q=>Present(w,q) && Nearby(q)))continue;
             if(map.Id<=0 || !w.Players.Values.Any(Nearby))return (a,b);
             fallback??=(a,b);
         }
@@ -35,13 +77,24 @@ internal static class RaidSites
         if(!w.Maps.TryGetValue(last,out var site) || site.Complete)return;
         if(site.Region!=0)
         {
-            if(Occupied(w,site))
+            // Only an actual return triggers this check. Disconnecting the last
+            // client freezes the raid. Offline positions survive a later refresh.
+            if(OnlineInDistrict(w))
             {
                 site.RefreshPending=true;
                 if(previous!=null)foreach(int id in previous)w.Maps[id].RefreshPending=true;
                 return;
             }
             // Older saves can have populated districts without any route history.
+            foreach(var absent in w.Players.Values)
+            {
+                absent.RaidDeath=false;
+                if(!w.Online.Contains(absent.Id) && w.Maps.TryGetValue(absent.Zone,out var current) && current.Region!=0)
+                {
+                    absent.PreviousAreas=null;
+                    absent.PresentUntil=0;
+                }
+            }
             foreach(var area in w.Maps.Values.Where(m=>m.Region!=0 && m.Caches!=null).ToArray())
                 Refresh(w,area);
             return;
@@ -50,15 +103,32 @@ internal static class RaidSites
         if(site.RefreshPending && !Occupied(w,site))Refresh(w,site);
     }
 
+    static bool OnlineInDistrict(World w)=>w.Players.Values.Any(q=>w.Online.Contains(q.Id) &&
+        w.Maps.TryGetValue(q.Zone,out var active) && active.Region!=0);
+
+    internal static void FinishBackground(World world,Sector map)
+    {
+        if(map.Patrols?.FirstOrDefault() is not {Errand:null,Outfitter.RefreshAfterRun:true})return;
+        if(!OnlineInDistrict(world))Refresh(world,map);
+    }
+
     static void Refresh(World w,Sector old)
     {
+        if(old.Patrols?.FirstOrDefault() is {Errand:not null,Outfitter:{} outfitter})
+        {
+            outfitter.RefreshAfterRun=true;
+            return;
+        }
+        if(old.Patrols?.FirstOrDefault()?.Outfitter is {} store)store.RefreshAfterRun=false;
         int id=old.Id;
-        var fresh=old.Region==0?Sector.Generate(id,old.Goal,old.Seed):
+        var fresh=old.Settlement!=null?w.SettlementTrial!.Build(id):
+            old.Region==0?Sector.Generate(id,old.Goal,old.Seed):
             RegionLayout.Build(id,Routes.Get(old.Region),old.Seed,w.Rules!.Difficulty);
         fresh.Generation=old.Generation+1;
         Salvage.PrepareSite(fresh,false);
         Patrol.Start(w,fresh);
         Salvage.Visit(w.Locker!,fresh,w.Rules);
+        if(w.Rules!=null)Patrol.RestoreHome(old,fresh);
         w.Maps[id]=fresh;
         w.LineUpdates.Remove(id);
     }

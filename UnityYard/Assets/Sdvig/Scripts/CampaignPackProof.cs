@@ -7,7 +7,6 @@ namespace Sdvig.Yard
     internal sealed partial class Campaign
     {
         const float CollectionSize=8.3f;
-        static readonly string[] Samples={"shift","victoria","compact","forsa","ks-k","ks-m","granit","rubezh","ks-d","promyslovik"};
         Transform collection;
         internal void ShowCollection(bool on)
         {

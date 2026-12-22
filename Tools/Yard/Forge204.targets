@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup>
+    <EmbeddedResource Remove="Client/*" />
+  </ItemGroup>
+</Project>

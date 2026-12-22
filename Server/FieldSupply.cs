@@ -85,6 +85,9 @@ public static class FieldSupply
     public static bool Matches(string model,Find stack)=>Accept(Key(model),stack);
     public static bool Matches(Part[] parts,Find stack)=>Accept(GameCatalog.Family(parts),stack);
     static bool Accept(string key,Find stack)=>stack.Owner==0 && (stack.Key==key || stack.Key==key+"ap");
+    internal static int Available(Backpack bag,string family)=>bag.Items
+        .Where(item=>item.Id!=bag.Secured && Accept(family,item)).Sum(item=>item.Qty);
+
     public static bool Fits(Part[] parts,Find pack)=>pack.Loaded<=GameCatalog.Limit(parts[0].Kind,pack.Key) &&
         (pack.Loaded<=0 || pack.Feed==null || pack.Feed==GameCatalog.Family(parts[0].Kind,pack.Key));
     public static bool Finite(Player p)=>p.Zone>0 && p.Body!=null;
@@ -116,7 +119,17 @@ public static class FieldSupply
     {
         if(!Finite(p)){p.Energy=p.MaxEnergy;return;}
         if(p.Grid is not {} bag)return;
-        int left=p.MaxAmmo-p.Ammo,added=0,special=0;
+        var (added,special)=Withdraw(bag,p.Stats.Family,p.MaxAmmo-p.Ammo,p.Trophy==null);
+        if(added==0)return;
+        p.Energy+=added*Simulation.Cost;
+        if(p.Trophy is {} kit)p.Trophy=kit with {Loaded=p.Ammo,Special=kit.Special+special};
+        else p.LoanSpecial+=special;
+        bag.Sync(p);
+    }
+
+    internal static (int added,int special) Withdraw(Backpack bag,string family,int left,bool allowIssued)
+    {
+        int added=0,special=0;
         // Use the issue first. For personal supplies, a stack of marked
         // rounds is always used before a normal stack, regardless of sorting.
         for(int pass=0;pass<3 && left>0;pass++)
@@ -124,19 +137,15 @@ public static class FieldSupply
             for(int i=bag.Items.Count-1;i>=0 && left>0;i--)
             {
                 var item=bag.Items[i];
-                if((item.Issued?0:GameCatalog.Special(item.Key)?1:2)!=pass || !Eligible(p,item))continue;
+                if((item.Issued?0:GameCatalog.Special(item.Key)?1:2)!=pass || !Accept(family,item) || bag.Secured==item.Id || item.Issued && !allowIssued)continue;
                 int n=Math.Min(left,item.Qty);
-                if(pass==1)special+=n;
+                if(GameCatalog.Special(item.Key))special+=n;
                 if(n==item.Qty)bag.Items.RemoveAt(i);
                 else bag.Items[i]=item with {Qty=item.Qty-n};
                 added+=n;left-=n;
             }
         }
-        if(added==0)return;
-        p.Energy+=added*Simulation.Cost;
-        if(p.Trophy is {} kit)p.Trophy=kit with {Loaded=p.Ammo,Special=kit.Special+special};
-        else p.LoanSpecial+=special;
-        bag.Sync(p);
+        return (added,special);
     }
 
     public static void Stock(Locker vault,Sector m,ExpeditionRules rules)

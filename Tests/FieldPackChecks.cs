@@ -83,9 +83,10 @@ internal static partial class LootChecks
         var packed=new Backpack{Width=a.PackWidth,Items=a.Prepared};
         Expect(packed.Used==20 && packed.Items.All(i=>packed.Fits(i,i.Id)) &&
             a.Prepared.Select(i=>i.Id).Order().SequenceEqual(bulky.Append(cable).Select(i=>i.Id).Order()),"alternative rotation lost items");
+        var equipped=a.BagItem;
         var snapshot=a.Prepared.ToArray();
         No(w,a,Private(w,a,"returnPack",0));
-        Expect(a.BagItem==small && a.Prepared.SequenceEqual(snapshot),"failed swap changed cells");
+        Expect(equipped?.Id==small.Id && a.BagItem==equipped && a.Prepared.SequenceEqual(snapshot),"failed swap changed cells");
         Salvage.CheckWorld(w);
 
         var old=TestShift();old.Rules=new();old.Version=15;

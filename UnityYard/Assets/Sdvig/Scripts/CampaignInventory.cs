@@ -211,6 +211,7 @@ namespace Sdvig.Yard
             EquipmentColumn(home);
             Cells(home);
             if(selectedSlot==0)Details(home);else EquippedDetails(home);
+            if(!compact && home && privateShelf)DrawCaseWindows();
             GUI.enabled=before;
             if(compact)
             {
@@ -218,6 +219,65 @@ namespace Sdvig.Yard
                 Event.current.mousePosition=position;
             }
             mouse=position;
+        }
+        readonly Dictionary<int,Rect> caseWindows=new Dictionary<int,Rect>();
+        void DrawCaseWindows()
+        {
+            var available=state.me.cases??Array.Empty<StashCase>();
+            foreach(int id in caseWindows.Keys.ToArray())
+            {
+                var shell=Array.Find(available,c=>c.id==id);
+                if(shell==null){caseWindows.Remove(id);continue;}
+                bool close=false;
+                var rect=GUI.Window(-1000-id,caseWindows[id],windowId=>
+                {
+                    if(GUI.Button(new Rect(209,3,28,21),"×"))close=true;
+                    int width=shell.key=="case_tools" || shell.key=="case_mod"?6:4;
+                    int height=shell.key=="case_tools"?6:4;
+                    for(int row=0;row<height;row++)
+                        for(int col=0;col<width;col++)Fill(10+36*col,30+36*row,35,35,PanelBg);
+                    foreach(var item in shell.items)
+                    {
+                        var kind=goods[item.key];
+                        var cell=new Rect(10+36*item.col,30+36*item.row,36*(item.turned?kind.h:kind.w)-1,36*(item.turned?kind.w:kind.h)-1);
+                        if(GUI.Button(cell,new GUIContent(item.qty.ToString(),kind.name)))Exchange("caseTake",item.id,id,fromBox:-1);
+                        Icon(cell.center.x,cell.center.y,Mathf.Min(cell.width,cell.height)*.7f,kind,item.turned);
+                    }
+                    if(GUI.Button(new Rect(10,36*height+35,220,32),"Положить выбранную вещь"))
+                        Exchange("casePut",chosen,id,fromBox:-1);
+                    GUI.DragWindow(new Rect(0,0,205,27));
+                },goods[shell.key].name);
+                if(close)caseWindows.Remove(id);else caseWindows[id]=rect;
+            }
+        }
+        Vector2 stashScroll;
+        void StashGrid()
+        {
+            const int cell=27;
+            int rows=10+2*stock.stashLevel;
+            stashScroll=GUI.BeginScrollView(new Rect(64,182,292,497),stashScroll,new Rect(0,0,270,rows*cell));
+            try
+            {
+                for(int row=0;row<rows;row++)
+                    for(int col=0;col<10;col++)Fill(col*cell,row*cell,cell-1,cell-1,PanelBg);
+                foreach(var item in stock.personal)
+                {
+                    var kind=goods[item.key];
+                    int x=item.col*cell,y=item.row*cell;
+                    int width=(item.turned?kind.h:kind.w)*cell-1,height=(item.turned?kind.w:kind.h)*cell-1;
+                    Fill(x,y,width,height,chosen==item.id?SelectBg:Over);
+                    Icon(x+width/2,y+height/2,Math.Min(width,height),kind);
+                    if(item.qty>1)Text(x,y,width,height,item.qty.ToString(),13,Paper,Right);
+                    if(GUI.Button(new Rect(x,y,width,height),GUIContent.none,GUIStyle.none))
+                    {
+                        ChooseFind(item.id);
+                        if(item.key.StartsWith("case_") && !caseWindows.ContainsKey(item.id))
+                            caseWindows[item.id]=new Rect(400+25*(caseWindows.Count%8),160+25*(caseWindows.Count%8),242,item.key=="case_tools"?290:220);
+                    }
+                }
+            }
+            finally {GUI.EndScrollView();}
+            Text(64,689,292,42,"Личный схрон   10 × "+rows,16,Hint);
         }
         void Contents(bool home)
         {
@@ -229,6 +289,11 @@ namespace Sdvig.Yard
             {
                 if(Tab(64,121,146,51,"Тайник   "+(stock.personal?.Length??0),privateShelf,17) && !privateShelf)SelectShelf(true);
                 if(Tab(210,121,146,51,"Склад   "+stock.items.Length,!privateShelf,17) && privateShelf)SelectShelf(false);
+                if(privateShelf && state.manual && SourceItems.All(i=>i.row>=0))
+                {
+                    StashGrid();
+                    return;
+                }
                 list=SourceItems;
                 total=list.Length;
                 pages=Mathf.Max(1,(total+BatchSize-1)/BatchSize);

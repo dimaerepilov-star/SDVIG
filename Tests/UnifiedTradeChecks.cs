@@ -53,17 +53,32 @@ internal static class UnifiedTradeChecks
                 "resale loop "+lot.Code);
         var buy=Order(a,"trade.lamp");
         Check(Commands.Apply(w,a,buy)==null && Commands.Apply(w,a,buy)!=null &&
-            a.Wallet==500000-3*Rubles.Unit && a.Stash.Single().Key=="lamp","purchase or replay");
+            a.Wallet==477200 && a.Stash.Single().Key=="lamp","purchase or replay");
         shelf.Store(shelf.Create("fuse"));shelf.Store(shelf.Create("fuse"));
         var stale=Order(a,"trade.swap-wire");
         Check(Commands.Apply(w,a,stale)!=null && shelf.Total("fuse")==2,"incomplete exchange charged");
         shelf.Store(shelf.Create("bolts",2));
         Check(Commands.Apply(w,a,stale)!=null && shelf.Total("bolts")==2,"stale shared stock");
         Check(Commands.Apply(w,b,Order(b,"trade.swap-wire"))!=null,"rank bypass");
-        long wallet=a.Wallet;
-        Check(Commands.Apply(w,a,Order(a,"trade.swap-wire"))==null && a.Wallet==wallet &&
-            shelf.Total("fuse")==0 && shelf.Total("bolts")==0 && shelf.Items.Count(i=>i.Key=="wire" && i.Qty==1)==2,
-            "shared exchange or stack limit");
+        const string wireCode="trade.swap-wire";
+        long wallet=a.Wallet, balance=w.Balance;
+        int next=shelf.Next, revision=shelf.Revision, bought=book.Bought.GetValueOrDefault(wireCode);
+        var exchange=Order(a,wireCode);
+        var error=Commands.Apply(w,a,exchange);
+        Check(error==null,"shared exchange rejected: "+error);
+        var wires=shelf.Items.Where(i=>i.Key=="wire").ToArray();
+        Check(wires.Length==2 && wires.All(i=>i.Qty==1) &&
+            wires.Select(i=>i.Id).Order().SequenceEqual(new[]{next,next+1}) && shelf.Next==next+2,
+            "expected two single coils with distinct IDs");
+        Check(a.Wallet==wallet && w.Balance==balance && shelf.Total("fuse")==0 && shelf.Total("bolts")==0 &&
+            book.Bought.GetValueOrDefault(wireCode)==bought+1 && shelf.Revision==revision+1,
+            "shared exchange materials, limit, or money");
+        var exchanged=shelf.Items.ToArray();
+        int noticeCount=w.Notices.Count;
+        Check(Commands.Apply(w,a,exchange)!=null && Commands.Apply(w,a,Order(a,wireCode))!=null &&
+            shelf.Items.SequenceEqual(exchanged) && shelf.Next==next+2 && shelf.Revision==revision+1 &&
+            book.Bought.GetValueOrDefault(wireCode)==bought+1 && a.Wallet==wallet && w.Balance==balance &&
+            w.Notices.Count==noticeCount,"repeat changed the completed exchange");
         Salvage.CheckWorld(w);
         book.Restock();UnifiedTrade.Restore(w,a);
         Check(book.Bought.Count==0 && book.Seats[0].Score==25,"restock undone by migration");
@@ -72,5 +87,44 @@ internal static class UnifiedTradeChecks
         var veteran=archive.Connect("archive");veteran.Wallet=100000;
         Check(Career.Errand(archive,veteran,new("errand",0,Text:"accept"))==null &&
             Production.Buy(archive,veteran,"lamp")==null,"archived shop unavailable");
+
+        ExchangeWithoutRoom();
+        Console.WriteLine("PASS  AC-2712: distinct coil IDs, one material and limit charge, replay, and capacity rollback");
+    }
+
+    static void ExchangeWithoutRoom()
+    {
+        var w=World.New();w.Rules=new();
+        Yard17.Attach(w,Yard17.East);
+        var p=w.Connect("barter-capacity");
+        var shelf=w.Locker!;
+        const string code="trade.swap-wire";
+        var lot=Factions.Catalog.Single(l=>l.Code==code);
+        var seat=p.Relations!.Seats[lot.Shop];
+        seat.Score=lot.Rank;seat.Stage=lot.Rank/20;
+
+        // After spending the two input stacks, only two adjacent cells are free.
+        for(int i=0;i<98;i++)shelf.Store(shelf.Create("lamp"));
+        int extraSpace=shelf.Items[^2].Id;
+        shelf.Store(shelf.Create("fuse",2));shelf.Store(shelf.Create("bolts",2));
+        var before=shelf.Items.ToArray();
+        var stashBefore=p.Stash.ToArray();
+        var bought=p.Relations.Bought.ToArray();
+        int next=shelf.Next, revision=shelf.Revision, bagRevision=p.BagRevision, notices=w.Notices.Count;
+        long wallet=p.Wallet, balance=w.Balance;
+        w.Changed=false;
+        var order=new Command("loot",Rev:bagRevision,Text:"obtain",
+            Stock:new(Box:-1,Ver:revision,Slot:lot.Shop,Code:code));
+        Check(Commands.Apply(w,p,order)=="Недостаточно места для результата обмена.","expected warehouse capacity rejection");
+        Check(shelf.Items.SequenceEqual(before) && p.Stash.SequenceEqual(stashBefore) &&
+            shelf.Next==next && shelf.Revision==revision && p.BagRevision==bagRevision &&
+            p.Relations.Bought.SequenceEqual(bought) && p.Wallet==wallet && w.Balance==balance &&
+            w.Notices.Count==notices && !w.Changed,"capacity failure changed exchange state");
+        Check(shelf.Items.RemoveAll(i=>i.Key=="lamp" && i.Id>=extraSpace)==2,"capacity fixture");
+        shelf.Revision++;
+        var retry=order with {Stock=order.Stock! with {Ver=shelf.Revision}};
+        Check(Commands.Apply(w,p,retry)==null && shelf.Items.Count(i=>i.Key=="wire" && i.Qty==1)==2,
+            "exchange could not be retried after freeing space");
+        Salvage.CheckWorld(w);
     }
 }

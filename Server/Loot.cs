@@ -10,6 +10,7 @@ public record Stock(string Key,string Name,int W,int H,int Cap=1,int Value=0,int
 }
 public record Find(int Id,string Key,int Qty=1,int Col=0,int Row=0,bool Turned=false,Part[]? Parts=null,int Loaded=-1,int Owner=0,bool Issued=false,int Integrity=100,bool Brought=false,int Ceiling=100,string Source="",int Trips=0,string Title="",StoredPart[]? Stored=null)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public List<Find>? Contents {get;init;}
     [JsonIgnore] public Stock Type=>Goods.ByKey[Key];
     [JsonIgnore] public int Width=>Turned?Type.H:Type.W;
     [JsonIgnore] public int Height=>Turned?Type.W:Type.H;
@@ -17,12 +18,16 @@ public record Find(int Id,string Key,int Qty=1,int Col=0,int Row=0,bool Turned=f
     // A find worn in the field is still unextracted loot, even with gear loss disabled.
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool FieldFind {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Origin {get;init;}
+    // Unlike Owner (sealed raid recovery), a reward remains usable by its recipient.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int RewardOwner {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Special {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Feed {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Platform {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public PurchaseReceipt? Purchase {get;init;}
     public Find Loose()=>this with {Col=0,Row=0,Turned=false,Brought=false,FieldFind=false};
     internal bool StacksWith(Find other)=>Key==other.Key && Type.Cap>1 && Owner==other.Owner &&
-        Origin==other.Origin && Brought==other.Brought && Issued==other.Issued && Ceiling==other.Ceiling && Integrity==other.Integrity;
+        Origin==other.Origin && Brought==other.Brought && Issued==other.Issued && Ceiling==other.Ceiling && Integrity==other.Integrity &&
+        Purchase==other.Purchase && RewardOwner==other.RewardOwner;
 }
 
 public static class Goods
@@ -51,16 +56,25 @@ public static class Goods
         new("seal","Уплотнение",1,1,4,2),
         new("bandage","Бинт",1,1,5,1,Grams:90,Shape:"bandage",Tint:"D6D1AB"),
         new("splint","Шина",1,2,Value:3,Grams:370,Shape:"splint",Tint:"BB9D6C"),
+        new("radio","Рация",1,1,Value:3,Grams:320),
         new("defib","Дефибриллятор",2,2,Value:20,Grams:3200,Shape:"defib",Tint:"DB6742"),
-        ..FieldPacks.List, ..Wardrobe.List, ..PlantGoods.List, ..CampaignRules.Items.Select(PartItem)];
+        ..StashCases.Patterns.Select(p=>p.Shell), ..FieldPacks.List, ..Wardrobe.List, ..PlantGoods.List, ..CampaignRules.Items.Select(PartItem)];
     public static readonly IReadOnlyDictionary<string,Stock> ByKey=List.ToDictionary(k=>k.Key);
-    public static bool Personal(Find item)=>item.Type.Slot>=0 || item.Type.Cut!=0 || item.Type.PackWidth>0 || GameCatalog.Ammo(item.Key) || item.Key is "bandage" or "splint" or "defib" or "vest" or "pouch" or "aid" or "pass";
+    public static bool Personal(Find item)=>StashCases.For(item.Key)!=null || item.Type.Slot>=0 || item.Type.Cut!=0 || item.Type.PackWidth>0 || GameCatalog.Ammo(item.Key) || item.Key is "bandage" or "splint" or "defib" or "vest" or "pouch" or "aid" or "pass";
     public static int Worth(Find item)
     {
-        if(item.Owner!=0 || item.Issued)return 0;
+        if(item.Owner!=0 || item.Issued || item.RewardOwner!=0)return 0;
         if(item.Parts is {Length:>0} parts)
             return parts.Sum(part=>ByKey[part.Kind].Value)*item.Integrity/100;
         return Rubles.Sale(item.Key,item.Type.Value,item.Qty)*item.Integrity/100;
+    }
+
+    public static int LocalBuyback(Find item,int? quote=null)
+    {
+        int price=quote??Worth(item);
+        if(item.Purchase is not {} receipt)return price;
+        // Use the amount actually paid per unit, including for split or merged purchases.
+        return (int)Math.Min((price+1L)/2,((long)receipt.Paid*item.Qty+receipt.Quantity)/(2L*receipt.Quantity));
     }
 }
 
@@ -68,9 +82,10 @@ public static class Goods
 public sealed class Backpack
 {
     public int Width {get;set;}=5;
+    [JsonIgnore] internal int? StorageRows {get;init;}
     public List<Find> Items {get;set;}=[];
     public int Secured {get;set;}
-    [JsonIgnore] public int Height=>Width==6?5:4;
+    [JsonIgnore] public int Height=>StorageRows??(Width==6?5:4);
     [JsonIgnore] public int Used=>Items.Sum(i=>i.Width*i.Height);
     // Sealed returns still occupy space and weigh the same, but cannot be spent.
     public int Total(string key)=>Items.Where(i=>i.Owner==0 && i.Key==key).Sum(i=>i.Qty);
@@ -189,6 +204,13 @@ public sealed class Cache
 }
 public sealed class Locker
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public PatrolOutfitter? PendingSupplier {get;set;}
+    public Dictionary<int,int> StashLevels {get;set;}=[];
+    public Dictionary<int,List<Find>> Returns {get;set;}=[];
+    public Clinic Clinic {get;set;}=new();
+    public Garage Garage {get;set;}=new();
+    public int WarehouseLevel {get;set;}
     public LocalTrade Trade {get;set;}=new();
     public AirContract Dispatch {get;set;}=new();
     public ShiftOrders Orders {get;set;}=new();

@@ -120,8 +120,9 @@ public static class Production
     }
     public static string? Make(World w,Player p,string key,int count=1)
     {
-        if(Recipes.FirstOrDefault(x=>x.Key==key) is not {} spec)return "Неизвестный заказ.";
+        if(Recipes.Concat(Clinic.Available(w)).FirstOrDefault(x=>x.Key==key) is not {} spec)return "Неизвестный заказ.";
         var shelf=w.Locker!;
+        if(key=="clinic" && (shelf.Clinic.Paid!=0 || shelf.Clinic.Materials.Count!=0))return "Завершите начатый проект медпункта.";
         if(shelf.Projects.Contains(key))return "Улучшение уже действует.";
         if(count<1 || count>30 || spec.Project && count!=1)return "Проверь размер партии.";
         if(!spec.Project && p.Making!=null)return "На верстаке уже идёт изготовление.";
@@ -152,7 +153,7 @@ public static class Production
     public static bool Valid(World w,Player p)
     {
         if(p.Making is not {} job)return true;
-        var spec=Recipes.FirstOrDefault(x=>x.Key==job.Key && !x.Project);
+        var spec=Recipes.Concat(Clinic.Available(w)).FirstOrDefault(x=>x.Key==job.Key && !x.Project);
         return spec!=null && w.Locker!=null && job.Qty is >=1 and <=30 &&
             job.Due>w.ShiftTicks && job.Due<=w.ShiftTicks+(long)spec.Seconds*ShiftCycle.Frequency;
     }
@@ -164,9 +165,29 @@ public static class Production
         {
             if(p.Making is not {} batch || batch.Due>w.ShiftTicks)continue;
             var shelf=w.Locker!;
-            p.Making=null;
+
             string name=Goods.ByKey[batch.Key].Name;
-            for(int i=0;i<batch.Qty;i++)shelf.Store(shelf.Create(batch.Key));
+            if(w.Rules!=null)
+            {
+                bool shared=!Goods.Personal(new Find(0,batch.Key));
+                var target=shared?shelf.Items:p.Stash;
+                var before=target.ToArray();
+                int completed=0;
+                for(;completed<batch.Qty;completed++)
+                    if(!BaseStorage.TryDeposit(shelf,p,new Find(shelf.Next+completed,batch.Key),shared))break;
+                if(completed<batch.Qty)
+                {
+                    target.Clear();
+                    target.AddRange(before);
+                    p.Making=batch with {Due=w.ShiftTicks+ShiftCycle.Frequency};
+                    continue;
+                }
+                shelf.Next+=completed;
+                shelf.Revision++;
+                p.BagRevision++;
+            }
+            else for(int i=0;i<batch.Qty;i++)shelf.Store(shelf.Create(batch.Key));
+            p.Making=null;
             Career.Record(w,p,batch.Key,batch.Qty);
             w.Report($"{p.Name} изготовил «{name}» ×{batch.Qty} для смены.");
             w.Notices.Add(new(p.Id,$"На складе  ·  {name} ×{batch.Qty}","ok"));

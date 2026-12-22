@@ -91,8 +91,12 @@ namespace Sdvig.Yard
         Vector3 lastObserver;
         float lastHeading, lastPitch;
 
+        internal bool AutomatedInput {get;private set;}
+
         void Awake()
         {
+            var args = Environment.GetCommandLineArgs();
+            AutomatedInput = YardCoop.IsAutomatedInput(args);
             observer = GetComponent<CharacterController>();
             StartOrders();
             coop = GetComponent<YardCoop>();
@@ -106,7 +110,6 @@ namespace Sdvig.Yard
             muted=Mix.Silent;
             if(muted)foreach(var a in sounds)if(a)a.mute=true;
             hintUntil = Time.unscaledTime + 8f;
-            var args = Environment.GetCommandLineArgs();
             if (Array.IndexOf(args, "-yardProof") >= 0)
             {
                 Reviewing = true;
@@ -117,14 +120,18 @@ namespace Sdvig.Yard
             else Capture(true);
         }
 
+        // Automated clients retain the same intent without touching the desktop cursor.
+        internal bool CaptureRequested => !paused;
+
         internal void Capture(bool on)
         {
             paused = !on;
+            if (AutomatedInput) return;
             Cursor.lockState = on ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !on;
         }
 
-        internal void NetworkMode(bool active)
+        internal void NetworkMode(bool active,bool capture=true)
         {
             help = false;
             if(!active)ShowServiceCase(true);
@@ -140,7 +147,7 @@ namespace Sdvig.Yard
                 hintUntil = Time.unscaledTime+6f;
                 PositionCamera();
             }
-            Capture(true);
+            Capture(capture);
         }
 
         void OnApplicationFocus(bool focused)
@@ -247,7 +254,7 @@ namespace Sdvig.Yard
 
         void Update()
         {
-            if (Reviewing || (coop && (coop.Active || coop.MenuChanged))) return;
+            if (AutomatedInput || Reviewing || (coop && (coop.Active || coop.MenuChanged))) return;
             if (coop && (coop.ShowingBoard || !paused) && coop.DispatchInput()) { help=false; return; }
             if (coop && Input.GetKeyDown(KeyCode.F2)) { coop.Open(); return; }
             if (Input.GetKeyDown(KeyCode.Escape)) Capture(paused);
@@ -347,7 +354,7 @@ namespace Sdvig.Yard
             if (!Following || Eyes)
                 view.transform.SetPositionAndRotation((Eyes?worker.transform:transform).position+Vector3.up*1.63f,turn);
             else visible=Follow(worker.transform.position,turn)>.72f;
-            bool close=supply.Inspect(view,AtCase && !paused,Reviewing?Examine:Input.GetMouseButton(1),worker.jacket.enabled);
+            bool close=supply.Inspect(view,AtCase && !paused,Reviewing?Examine:!AutomatedInput && Input.GetMouseButton(1),worker.jacket.enabled);
             worker.Visible=visible && !close;
             hands.Show(Eyes && !close,worker.Motion,worker.jacket.enabled,cycles:worker.Cycles);
         }
@@ -394,7 +401,7 @@ namespace Sdvig.Yard
 
         void OnGUI()
         {
-            if (Filming || (coop && (coop.Active || coop.ShowingBoard))) return;
+            if (AutomatedInput && !Reviewing || Filming || (coop && (coop.Active || coop.ShowingBoard))) return;
             bool hint = !paused && !help && (Reviewing && !OrderTest || !coop) && Time.unscaledTime < hintUntil;
             bool outfit = !paused && !help && Time.unscaledTime < outfitUntil;
             bool inspect = !paused && !help && AtCase;

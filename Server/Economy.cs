@@ -60,7 +60,7 @@ public static class Economy
         w.Report($"{p.Name} · {note}");
     }
 
-    public static void PayCrew(World w,HashSet<int> ids,int reward,string subject,Sector? field=null)
+    public static void PayCrew(World w,HashSet<int> ids,int reward,string subject,Sector? field=null,int? districtId=null)
     {
         // Old browser-only worlds have no store or personal inventory.
         if(w.Locker==null){w.Balance+=reward;return;}
@@ -73,11 +73,29 @@ public static class Economy
             return;
         }
         int held=field==null?0:reward/4;
+        int districtShare=0;
+        if(districtId.HasValue)
+        {
+            int rate=90-10*Math.Min(crew.Length,4);
+            districtShare=(int)(((long)reward*rate+50)/100);
+            w.Balance+=((long)reward*20+50)/100;
+        }
         for(int i=0;i<crew.Length;i++)
         {
             int Share(int total)=>total/crew.Length+(i<total%crew.Length?1:0);
             int after=Share(held);
-            Credit(w,crew[i],Share(reward)-after,subject);
+            int now=districtId.HasValue?districtShare:Share(reward)-after;
+            Credit(w,crew[i],now,subject);
+            if(districtId is int contract)
+            {
+                if(crew[i].Zone>0)crew[i].RaidContractPay+=now;
+                if(now>0 && !w.Online.Contains(crew[i].Id))
+                {
+                    var payments=crew[i].OfflinePayments;
+                    payments.Insert(0,new(contract,now));
+                    if(payments.Count>3)payments.RemoveAt(3);
+                }
+            }
             if(field!=null && after>0)field.ExitBonus.Add(crew[i].Id,after);
         }
     }

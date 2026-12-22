@@ -251,6 +251,10 @@ namespace Sdvig.Yard
                     light.enabled=Vector3.SqrMagnitude(spot-p)<520;
                 }
             }
+            else if(site?.settlement!=null)
+            {
+                foreach(var lamp in lamps)lamp.enabled=false;
+            }
             else if(!field)
             {
                 Lamp(0,Yard(-2.45f,3.65f,.5f));Lamp(1,Yard(5.7f,4.5f,14.4f));

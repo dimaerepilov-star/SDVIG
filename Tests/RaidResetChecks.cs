@@ -55,6 +55,12 @@ internal static class RaidResetChecks
         Check(m.RefreshPending && m.Caches!.Any(c=>c.Kind=="lost" && c.Items.Any(i=>i.Key=="lamp")),"lost bag vanished before teammate returned");
         var old=m.Caches!.SelectMany(c=>c.Items).Select(i=>i.Id).ToHashSet();
         w.Disconnect(b);
+        w.Disconnect(a);
+        var clock=w.ShiftTicks;
+        var time=w.Maps[second].Time;
+        for(int i=0;i<90;i++)Simulation.Tick(w);
+        Check(w.Online.Count==0 && w.ShiftTicks==clock && w.Maps[second].Time==time &&
+            w.Maps[first].Generation==0,"empty server advanced raid");
         w=Reload(w);b=w.Connect("b",true);m=w.Maps[first];
         Check(b.Zone==second && b.PreviousAreas?.SetEquals([first])==true && m.RefreshPending &&
             m.Air?.Box==crate && old.SetEquals(m.Caches!.SelectMany(c=>c.Items).Select(i=>i.Id)),"previous district lost on reconnect");
@@ -85,5 +91,20 @@ internal static class RaidResetChecks
         w.Return(a,true);
         Check(w.Maps[remote.Id].Generation==1 && w.Maps[first].Generation==2 &&
             w.Maps[second].Generation==2,"solo success left old districts populated");
+        ReturningParticipant();
+    }
+
+    static void ReturningParticipant()
+    {
+        var (w,m,a)=DeliveryChecks.Region(1,2000,1);
+        var b=w.Connect("remaining",true);
+        w.Enter(b,m);
+        w.Disconnect(a);
+        Check(w.Maps[m.Id].Generation==0,"disconnect alone reset raid");
+        w.Return(b,true);
+        w=Reload(w);
+        a=w.Connect("a",true);
+        Check(a.Zone==m.Id && w.Maps[m.Id].Generation==1,"returning player kept the old generation");
+        Check(Physics.Clear(w.Maps[m.Id],a.X,a.Z),"return inside wall");
     }
 }

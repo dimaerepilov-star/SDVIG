@@ -4,7 +4,8 @@ import {mkdirSync,writeFileSync} from 'node:fs'
 const folder=new URL('../../UnityYard/Assets/Sdvig/Art/Resources/Range/',import.meta.url)
 mkdirSync(folder,{recursive:true})
 const hz=48000,tau=Math.PI*2
-const seeds={First:47213,Next:3913,Next2:1051,Next3:62139,Board:707,Rustle:305,Open:614,Close:311,Settle:32154}
+const seeds=process.argv.includes('--shift-foley')?{ShiftDraw:6323,ShiftSnap:7265}:
+  {First:47213,Next:3913,Next2:1051,Next3:62139,Board:707,Rustle:305,Open:614,Close:311,Settle:32154}
 // Original banks for the other nine game models. The default pass keeps
 // the original tracks unchanged. Use --catalog to generate only new files.
 const profiles={
@@ -53,7 +54,20 @@ for(const key of extra?Object.keys(profiles):[''])for(const [name,seed] of Objec
       tone(time+.001,.021,level*.32,root,83,.0005)
       tone(time+.003,.009,level*.09,root*10.42,36)
     }
-    if(name==='Rustle'){
+    if(name==='ShiftDraw'){
+      tick(0,.61,524)
+      tint(.004,.045,1.31,530,6480,.016)
+      tint(.021,.036,1.74,195,2200,.013)
+      tone(.017,.041,.09,1110,-455)
+      tick(.063,.76,349)
+    }else if(name==='ShiftSnap'){
+      tick(0,1.3,273)
+      tick(.008,.96,581)
+      tone(.003,.031,.31,173,68)
+      tint(.007,.027,1.43,270,5150,.002)
+      tick(.032,.42,698)
+      tone(.009,.049,.048,2543,31)
+    }else if(name==='Rustle'){
       tint(0,.06,1.12,180,3250,.018)
       tint(.038,.049,1.18,720,5750,.032)
       tint(.076,.029,.7,580,3280,.018)

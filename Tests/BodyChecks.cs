@@ -12,6 +12,38 @@ internal static partial class LootChecks
         b.X=a.X+1.6;b.Z=a.Z;
         return (world,a,b,sector);
     }
+    public static void RescueExit()
+    {
+        Expect(Body.RecoverySeconds(85,2)==15 && Body.RecoverySeconds(1,5)==40,"trauma limits");
+        foreach(bool carry in new[]{true,false})
+        foreach(bool cancel in new[]{true,false})
+        {
+            var (w,m,p)=DeliveryChecks.Region(1);
+            var q=w.Connect("companion",true);
+            w.Enter(q,m);
+            p.Arriving=q.Arriving=false;
+            var exit=m.Exits.First();
+            p.X=exit.X;p.Z=exit.Z+1.5;
+            q.X=p.X;q.Z=p.Z+1.07;
+            Body.Strike(w,q,22,4);Body.Strike(w,q,23,6);
+            Expect(Outing.ExitAt(q,m,true)==0 && q.Down,"patient must trail the circle");
+            Ok(w,p,new("drag",p.Zone,Text:carry?"carry":""));
+            Expect(p.CarryingPartner==carry,"carry selection");
+            if(carry)Expect(Commands.Apply(w,p,new("jump",p.Zone))!=null,"jump with a passenger");
+            for(int i=0;i<100 && p.Zone>0;i++)
+            {
+                if(cancel && i==35)p.Z=exit.Z+3;
+                FieldActions.Step(w,m,p);
+                FieldActions.Step(w,m,q);
+                if(i==1)Expect((q.Z==p.Z)==carry,"passenger position");
+            }
+            if(cancel)Expect(p.Zone==m.Id && q.Zone==m.Id && p.Action==null,"cancelled joint exit");
+            else Expect(p.Zone==0 && q.Zone==0 && p.LastTrip?.Outcome=="delivered" &&
+                q.LastTrip?.Outcome=="delivered" && q.LastTrip.Exit==exit.Name && !q.Down &&
+                p.Dragging==0,"rescue exit must deliver both players");
+        }
+    }
+
     public static void AidStates()
     {
         var (world,a,b,sector)=InjuredCrew();
@@ -28,9 +60,11 @@ internal static partial class LootChecks
         Expect(!a.Down && body.Zones[5]==58 && body.Zones[6]==100,"first trauma should be local");
         Body.Strike(world,a,25,4);
         Expect(body.State==Body.Unconscious && a.Down,"repeat trauma");
-        Step(135);
+        int ticks=(int)Math.Ceiling(body.Clock/Simulation.Step);
+        Expect(ticks>=450 && ticks<=1200,"recovery outside 15–40 seconds");
+        Step(ticks-1);
         Expect(a.Down,"woke too soon");
-        Step(80);
+        Step(2);
         Expect(!a.Down && body.Zones[4]==50 && a.Health==54,"stable recovery changed wounds");
         Body.Strike(world,a,20,6);Body.Strike(world,a,13,2,true);
         Expect(!a.Down && body.Bleeding==3,"bleeding state");

@@ -85,11 +85,12 @@ internal static class DeliveryChecks
             Check(buyer.Relations!.Reserved.Single().Item.Id==lot.Item.Id && visitor.Relations!.Reserved.Count==0 &&
                 p.Relations!.Reserved.Count==0 && !locker.Trade.Inbound.Contains(lot),"restock is not personal");
             Validate(w);
-            var part=new Transfer(Box:-1,Slot:lot.Shop,Quantity:lot.Price,Code:"delivery."+lot.Item.Id);
+            int quote=Factions.Price(new(lot.Shop,lot.Item.Key,lot.Price,1,Qty:lot.Item.Qty,Quality:lot.Item.Integrity),0,locker);
+            var part=new Transfer(Box:-1,Slot:lot.Shop,Quantity:quote,Code:"delivery."+lot.Item.Id);
             Check(Factions.Command(w,visitor,"obtain",part)!=null && Factions.Command(w,buyer,"obtain",part with{Quantity=1})!=null,
                 "accepted a foreign or stale lot");
             Check(Factions.Command(w,buyer,"obtain",part)==null && Factions.Command(w,buyer,"obtain",part)!=null &&
-                buyer.Wallet==1_000_000-lot.Price && buyer.Stash.Single().Id==lot.Item.Id,"double charged a restock");
+                buyer.Wallet==1_000_000-quote && buyer.Stash.Single().Id==lot.Item.Id,"double charged a restock");
             Validate(w);
             purchased=true;
         }

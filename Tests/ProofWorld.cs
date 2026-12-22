@@ -42,6 +42,7 @@ internal static partial class LootChecks
             // Repeatable long-distance navigation test. Normal survey worlds keep their patrols.
             if(quiet)
             {
+                if(!survey)w.Locker!.Garage.Level=Garage.Required(3); // Crossing earns the driver credit in play.
                 foreach(var route in Routes.All)
                 {
                     var area=RegionLayout.Build(w.NextMap++,route,19200+route.Id);
@@ -53,6 +54,7 @@ internal static partial class LootChecks
             if(survey)
             {
                 foreach(var r in Routes.All)w.Routes.Add(r.Id);
+                w.Locker.Garage.Level=Garage.Required(8);
                 a.BagItem=w.Locker.Create("bag30");a.PackWidth=6;
                 a.Prepared.Add(w.Locker.Create("plant_pliers") with {Col=3,Row=3});
             }

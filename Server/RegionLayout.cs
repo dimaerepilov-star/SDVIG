@@ -230,10 +230,17 @@ public static class RegionLayout
 
     internal static void Stock(Locker vault,Sector m)
     {
+        if(SettlementCampaign.StockControl(vault,m))return;
         var rng=new Random(m.LootSeed^17223);
         var sites=m.Caches!;
         string[] supplies=["bolts","nails","cloth","tape","fuse","lamp","wire","seal","metal"];
-        foreach(var b in m.Blocks.Where(b=>b.Prop=="cabinet"))
+        var cabinets=m.Blocks.Where(b=>b.Prop=="cabinet");
+        if(m.Settlement is {} settlement)
+        {
+            var flat=settlement.Points.Single(p=>p.Id=="flat");
+            cabinets=cabinets.Append(new Block(flat.X,flat.Z-.43,1,1,1));
+        }
+        foreach(var b in cabinets)
         {
             var room=m.District!.Buildings.Find(p=>b.X>=p.X1 && b.X<=p.X2 && b.Z>=p.Z1 && b.Z<=p.Z2);
             string pool=room?.Kind switch{

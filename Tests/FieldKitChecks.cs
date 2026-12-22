@@ -20,7 +20,10 @@ internal static class FieldKitChecks
     static (World w,Player p,Sector m) Make(bool keep)
     {
         var w=World.New();w.Rules=new(1,keep);Yard17.Attach(w,Yard17.East);
-        var p=w.Connect("a");var m=w.Maps[3];
+        DistrictJobs.Migrate(w);
+        var p=w.Connect("a");
+        var m=RegionLayout.Build(w.NextMap++,Routes.Get(1),8867,1);
+        w.Maps.Add(m.Id,m);
         return (w,p,m);
     }
 
@@ -118,8 +121,13 @@ internal static class FieldKitChecks
                 p.Trophy==null && p.VestItem==null && returns.Any(i=>i.Id==first.Id && i.Loaded==5) && returns.Any(i=>i.Id==vest.Id)),
             "death retained unextracted finds or removed insured gear");
         w.Return(guest,false,true);
-        Check(w.Maps[m.Id].Caches!.All(c=>c.Kind!="lost"),"lost bag persisted into the next raid");
-        Load(w,w.Maps[m.Id]);
+        Check(Routes.Book(w,p,new("travel",m.Region))==null,"could not enter the next raid");
+        var fresh=w.Maps[p.Zone];
+        var lostIds=returns.Select(i=>i.Id).ToHashSet();
+        Check(fresh.Id==m.Id && fresh!=m && fresh.Generation==m.Generation+1 &&
+            fresh.Caches!.All(c=>c.Kind!="lost" && c.Items.All(i=>!lostIds.Contains(i.Id))),
+            "lost loot persisted into the next generation");
+        Load(w,fresh);
     }
 
     static void ChangeAndLeave(bool keep,bool extract)
@@ -180,9 +188,10 @@ internal static class FieldKitChecks
     static void Reset()
     {
         var (w,p,m)=Make(false);
-        m=w.Maps[2];
+
         w.Enter(p,m);p.Arriving=false;
-        int id=m.Id;p.Accepted.Add(id);
+        int id=m.Id;
+        int job=w.Jobs![0].Id;p.Accepted.Add(job);
         var t=m.Targets.First(t=>t.Rival!=null);t.Hp=0;Salvage.Retire(w,m,t);
         var bin=m.Caches!.First(c=>c.Kind=="cabinet");var uid=bin.Items.First().Id;
         bin.Items.Clear();bin.Revision++;
@@ -193,7 +202,7 @@ internal static class FieldKitChecks
         Body.Strike(w,p,100,1);
         for(int i=0;i<48;i++)FieldActions.Step(w,m,p);
         var again=w.Maps[id];
-        Check(p.Zone==0 && p.Body!.LastState==Body.Final && p.LastTrip?.Outcome=="down" && p.Accepted.Contains(id) &&
+        Check(p.Zone==0 && p.Body!.LastState==Body.Final && p.LastTrip?.Outcome=="down" && p.Accepted.Contains(job) &&
             again.Generation==1 && !again.RefreshPending && again.Caches!.All(c=>c.Kind is not ("pack" or "lost" or "left" or "airdrop") &&
                 c.Items.All(i=>!oldIds.Contains(i.Id))) &&
             again.Targets.All(t=>t.Hp>0) && again.Caches!.First(c=>c.Kind=="cabinet").Items[0].Id!=uid,"solo death and reset");
@@ -213,7 +222,7 @@ internal static class FieldKitChecks
         (w,m,p)=DeliveryChecks.Region(1);
         Body.Strike(w,p,43,5);Body.Strike(w,p,24,3);
         Check(p.Body!.State==Body.Unconscious,"expected reversible state");
-        for(int i=0;i<280;i++)FieldActions.Step(w,m,p);
+        for(int i=0;i<1201 && p.Down;i++)FieldActions.Step(w,m,p);
         Check(p.Zone==m.Id && !p.Down,"solo faint treated as death");
         teammate=w.Connect("b",true);w.Enter(teammate,m);
         var cross=Routes.Crossings(1).First();p.X=cross.X;p.Z=cross.Z;

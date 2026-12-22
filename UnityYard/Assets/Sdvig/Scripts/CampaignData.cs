@@ -68,14 +68,23 @@ namespace Sdvig.Yard
         [Serializable] public class ShiftOrder { public int chapter,step,done; public string last; }
         [Serializable] public class Trip
         {
+            public int contracts;
+            public long contractPay;
             public int sector,cargo,bonus,saved,lost,parcel,rescues,seconds;
             public string goal,outcome,exit,sample;
             public bool complete,lostParcel;
             public Ingredient[] kept,lostItems,personal,returned;
         }
         [Serializable] public class Condition { public int[] zones; public int state,bleeding; public bool revived; }
+        [Serializable] public class StashCase { public int id; public string key; public Find[] items; }
+        [Serializable] public class OfflinePayment { public int contract,amount; }
+        [Serializable] public class DistrictReward { public int id; public Ingredient[] options; }
+        [Serializable] public class SettlementBriefing { public int job; public string title,text; }
         [Serializable] public class Member
         {
+            public OfflinePayment[] offlinePayments;
+            public DistrictReward[] districtRewards;
+            public StashCase[] cases;
             public long wallet,delivered;
             public Condition body;
             public int[] report;
@@ -95,8 +104,17 @@ namespace Sdvig.Yard
             public Specs stats,kit;
             public Model model;
         }
+        [Serializable] public class GaragePart { public string key; public int qty,paid; }
+        [Serializable] public class GarageProject
+        {
+            public int level,revision,paid,price,spaces;
+            public GaragePart[] parts;
+        }
         [Serializable] public class Route
         {
+            public GarageProject garage;
+            public bool credited;
+            public int requiredGarage;
             public int id,price,width,depth,trust,rank,zone;
             public int[] links;
             public string name,shop;
@@ -111,6 +129,7 @@ namespace Sdvig.Yard
             public Member[] team;
             public Sector[] missions;
             public Route[] routes;
+            public SettlementBriefing settlementBriefing;
             public Batch making;
             public int difficulty;
             public bool manual,keepGear;
@@ -175,6 +194,16 @@ namespace Sdvig.Yard
         [Serializable] public class Flight : Point { public int box; public float left,duration; public bool freight; }
         [Serializable] public class RivalGear { public int id,cut,helmet,packWidth; public float reloadTime; public Part[] gear; public Model model; }
         [Serializable] public class Extraction : Point { public float radius; }
+        [Serializable] public class SettlementPoint
+        {
+            public string id,kind,via;
+            public float x,z;
+        }
+        [Serializable] public class SettlementSite
+        {
+            public string layoutHash,scenario;
+            public SettlementPoint[] points;
+        }
         [Serializable] public class Sector
         {
             public int id,seed,required,reward,count,members,exitBonus,region;
@@ -190,6 +219,8 @@ namespace Sdvig.Yard
             public Opening[] passages;
             public Point[] lost;
             public District district;
+            public SettlementSite settlement;
+            [NonSerialized] public Bounds[] settlementShelters;
             public Outing outing;
             public Line[] lines;
             public RivalGear rivals;
@@ -214,8 +245,9 @@ namespace Sdvig.Yard
         [Serializable] public class Crew { public Partner[] active; }
         [Serializable] public class Partner : Point { public bool down,parcel; public int zone,ammo,maxAmmo,health,shield,maxShield,cargo; }
         [Serializable] public class Target : Point { public bool down; public string chief; public int hp,maxHp; public Pose rival; public float charge; }
-        [Serializable] public class Pose { public string mode,reaction; public int team,place,sequence; public float gesture,speed,retired,yaw,pitch,phase,reload; public int shots; }
-        [Serializable] public class Mark : Point { public float tx,ty,tz; public int owner; public bool hit,red,final; }
+        [Serializable] public class PatrolGear { public int weapon,integrity,pack,special; }
+        [Serializable] public class Pose { public PatrolGear gear; public string persistentId; public bool surrendered; public string mode,reaction; public int team,place,sequence; public float gesture,speed,retired,yaw,pitch,phase,reload; public int shots,ammo,surrenderCache; }
+        [Serializable] public class Mark : Point { public float tx,ty,tz; public int owner; public bool hit,red,final,silent; }
         [Serializable] public class Frame
         {
             public int id,count;
@@ -264,7 +296,8 @@ namespace Sdvig.Yard
             public Carry load;
             public string title;
             public int[] equippedLinks,loanLinks;
-            public Find[] bag,items,personal;
+            public Find[] bag,items,personal,returns;
+            public int stashLevel,warehouseLevel;
         }
         [Serializable] public class Quotes { public Quote personal,shared; }
         [Serializable] public class Quote

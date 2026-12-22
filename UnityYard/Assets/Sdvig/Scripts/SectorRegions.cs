@@ -9,11 +9,11 @@ namespace Sdvig.Yard
 {
     internal sealed partial class SectorView
     {
-        const int TileSize=64;
+        const int TileSize=DistrictGrid.Step;
         const float DetailRange=141,ReleaseRange=189;
         sealed class Cell
         {
-            public int x,z;
+            public int x,z,width,depth;
             public Transform detail;
             public GameObject distant;
             public readonly List<Mesh> owned=new List<Mesh>();
@@ -23,8 +23,8 @@ namespace Sdvig.Yard
             public readonly List<TunnelBay> spans=new List<TunnelBay>();
             public float Distance(Vector3 p)
             {
-                float dx=Mathf.Max(0,Mathf.Abs(p.x-x-32)-32);
-                float dz=Mathf.Max(0,Mathf.Abs(-p.z-z-32)-32);
+                float dx=Mathf.Max(0,Mathf.Max(x-p.x,p.x-x-width));
+                float dz=Mathf.Max(0,Mathf.Max(z+p.z,-p.z-z-depth));
                 return dx*dx+dz*dz;
             }
         }
@@ -46,12 +46,15 @@ namespace Sdvig.Yard
             oldFar=walk.view.farClipPlane;
             walk.view.farClipPlane=IsTunnel(site)?111f:Mathf.Max(oldFar,site.region==8?800f:415f);
             observer=P(site.startX,0,site.startZ);
-            cellWidth=Mathf.RoundToInt(site.width/TileSize);
-            cells=new Cell[cellWidth*Mathf.RoundToInt(site.depth/TileSize)];
+            cellWidth=DistrictGrid.Count(site.width);
+            int rows=DistrictGrid.Count(site.depth);
+            cells=new Cell[cellWidth*rows];
             for(int i=0;i<cells.Length;i++)
-                cells[i]=new Cell{x=i%cellWidth*TileSize,z=i/cellWidth*TileSize};
-            Cell At(float x,float z)=>cells[Mathf.Clamp((int)(x/TileSize),0,cellWidth-1)
-                +Mathf.Clamp((int)(z/TileSize),0,cells.Length/cellWidth-1)*cellWidth];
+            {
+                int x=i%cellWidth*TileSize,z=i/cellWidth*TileSize;
+                cells[i]=new Cell{x=x,z=z,width=DistrictGrid.Span(x,site.width),depth=DistrictGrid.Span(z,site.depth)};
+            }
+            Cell At(float x,float z)=>cells[DistrictGrid.Index(x,cellWidth)+DistrictGrid.Index(z,rows)*cellWidth];
             foreach(var b in site.blocks)
             {
                 if(string.IsNullOrEmpty(b.prop) || b.prop=="outer" || b.prop=="header")continue;
@@ -67,7 +70,7 @@ namespace Sdvig.Yard
             foreach(var cell in cells)
             {
                 foreach(var h in site.district.hills)
-                    if(h.x+h.rx>=cell.x && h.x-h.rx<=cell.x+64 && h.z+h.rz>=cell.z && h.z-h.rz<=cell.z+64)cell.hills.Add(h);
+                    if(h.x+h.rx>=cell.x && h.x-h.rx<=cell.x+cell.width && h.z+h.rz>=cell.z && h.z-h.rz<=cell.z+cell.depth)cell.hills.Add(h);
                 // Only a silhouette at long distance. Trees, rooms, props and detailed ground
                 // have a separate, bounded lifetime and never share meshes with this layer.
                 foreach(var zone in cell.buildings)
@@ -95,6 +98,11 @@ namespace Sdvig.Yard
 
         public void Stream(Vector3 focus)
         {
+            if(settlement)
+            {
+                observer=focus;
+                settlement.Render(focus,walk.view.transform.position,host.Cycle);
+            }
             if(cells==null)return;
             if(firstLoad==0 || (planned-focus).sqrMagnitude>=64f)
             {
@@ -141,8 +149,8 @@ namespace Sdvig.Yard
             if(cell.hills.Count>0)
             {
                 Vector3 GroundPoint(int x,int z)=>P(x,Rise(cell,x,z)-.045f,z);
-                for(int x=cell.x;x<cell.x+64;x++)
-                for(int z=cell.z;z<cell.z+64;z++)
+                for(int x=cell.x;x<cell.x+cell.width;x++)
+                for(int z=cell.z;z<cell.z+cell.depth;z++)
                 {
                     var a=GroundPoint(x,z);var b=GroundPoint(x+1,z);
                     var c=GroundPoint(x,z+1);var d=GroundPoint(x+1,z+1);

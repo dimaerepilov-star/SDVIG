@@ -1,17 +1,22 @@
 namespace Sdvig;
 
+public sealed record PurchaseReceipt(int Region,int BasePrice,int Paid,int Quantity);
+
 // A field delivery is the same instance all the way from a cabinet to a private
 // offer. It is not a recipe for minting one copy for every connected client.
 public sealed record Consignment(int Shop,int Region,Find Item,int Price)
 {
+    public bool PlayerSupply {get;init;}
+    internal bool SuppliedByPlayer=>PlayerSupply || Region==0;
     internal string Code=>"delivery."+Item.Id;
-    internal int Ask(int score)=>score<-20?Price*5/4:Price;
-    internal object Offer(int score)=>new {Item.Key,Code,Item.Qty,rank=0,quality=Item.Integrity,
-        price=Ask(score),left=1,open=score>=-20};
+    internal int Ask(int score,Locker? locker)=>Factions.MarketPrice(Price,Shop,score,locker);
+    internal object Offer(int score,Locker? locker)=>new {Item.Key,Code,Item.Qty,rank=0,quality=Item.Integrity,
+        price=Ask(score,locker),left=1,open=score>=-20};
 }
 
 public sealed class LocalTrade
 {
+    internal const int InboundLimit=24;
     // Symmetric links 01, 02, 03, 12, 13, 23. Relations with a character remain personal.
     public int[] Ties {get;set;}=[0,-10,0,0,0,0];
     public List<Consignment> Inbound {get;set;}=[];
@@ -55,9 +60,12 @@ public sealed class LocalTrade
         int shop=Factions.Buyer(item.Type),origin=Factions.Shop(region);
         // Only new lots reflect the current relationship. Posted prices never change under a buyer.
         Change(origin,shop,5);
-        int rate=185-Relation(origin,shop)/4;
-        int price=(int)Math.Max(1000,((long)Goods.Worth(item)*rate+99999)/100000*1000);
-        Inbound.Add(new(shop,region,item.Loose(),price));
+        Inbound.Add(new(shop,region,item.Loose(),RegionalPrice(item,region)));
+    }
+    internal int RegionalPrice(Find item,int region)
+    {
+        int rate=region==0?185:185-Relation(Factions.Shop(region),Factions.Buyer(item.Type))/4;
+        return (int)Math.Max(1000,((long)Goods.Worth(item)*rate+99999)/100000*1000);
     }
     internal Consignment? Assign(Relations book)
     {
@@ -72,11 +80,12 @@ public sealed class LocalTrade
     {
         var lot=book.Reserved.FirstOrDefault(q=>q.Shop==a.Slot && q.Code==a.Code);
         int score=book.Seats[a.Slot].Score;
-        if(lot==null || score<-20 || lot.Ask(score)!=a.Quantity)return "Предложение изменилось.";
+        if(lot==null || score<-20 || lot.Ask(score,w.Locker)!=a.Quantity)return "Предложение изменилось.";
         if(p.Wallet<a.Quantity)return "Недостаточно денег в кошельке.";
+        var purchased=lot.Item with {Purchase=new(lot.Region,lot.Price,a.Quantity,lot.Item.Qty)};
+        if(!BaseStorage.TryDeposit(w.Locker!,p,purchased,false,preserveId:true))return "В личном схроне недостаточно места.";
         book.Reserved.Remove(lot);
         p.Wallet-=a.Quantity;
-        p.Stash.Add(lot.Item);
         w.Notices.Add(new(p.Id,"В тайнике · "+lot.Item.Type.Name+"   /   −"+Rubles.Format(a.Quantity),"ok"));
         w.Changed=true;
         return null;

@@ -169,6 +169,7 @@ public static class SortingChecks
             var p=old.Connect("returning");
             Apply(old,p,new("deploy",2)); p.Repairs=0; p.Cargo=7; old.Balance=0;
             storage.Write(old);
+            LootChecks.MarkLegacySnapshot(path);
             var legacy=JsonNode.Parse(File.ReadAllText(path))!;
             legacy.AsObject().Remove("balance");legacy["alloy"]=23;
             foreach (var item in legacy["maps"]!.AsObject())

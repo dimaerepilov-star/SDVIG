@@ -42,6 +42,7 @@ namespace Sdvig.Yard
         readonly float vertical,horizontal;
         readonly int sequence,rays;
         readonly bool repeatFullMotion;
+        readonly ModelAudio bank;
         bool FullMotion=>Opening || repeatFullMotion;
         readonly YardCoop room;
         readonly AudioSource reflections;
@@ -65,11 +66,15 @@ namespace Sdvig.Yard
             horizontal=stats.horizontal>0?stats.horizontal*.01f:1f;
             sequence=key switch {"ks-m"=>0,"ks-k"=>1,"shift"=>2,"victoria"=>3,"compact"=>4,
                 "forsa"=>5,"granit"=>6,"rubezh"=>7,"ks-d"=>8,_=>9};
-            string path=key=="ks-m"?"Range/":"Range/"+key+"-";
-            initial=Resources.Load<AudioClip>(path+"First");
-            following[0]=Resources.Load<AudioClip>(path+"Next");
-            following[1]=Resources.Load<AudioClip>(path+"Next2");
-            following[2]=Resources.Load<AudioClip>(path+"Next3");
+            bank=ModelAudio.For(key);
+            if(bank==null)
+            {
+                string path=key=="ks-m"?"Range/":"Range/"+key+"-";
+                initial=Resources.Load<AudioClip>(path+"First");
+                following[0]=Resources.Load<AudioClip>(path+"Next");
+                following[1]=Resources.Load<AudioClip>(path+"Next2");
+                following[2]=Resources.Load<AudioClip>(path+"Next3");
+            }
             glint.GetComponent<MeshFilter>().sharedMesh=shimmer=FlashMesh();
             glint.GetComponent<Renderer>().shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             var parent=glint.parent;
@@ -122,6 +127,11 @@ namespace Sdvig.Yard
             lastPhase=0;
             glint.localRotation=Quaternion.Euler(31*Pulses,0,0);
             Pulses++;
+            if(bank!=null)
+            {
+                if(!silent && mix.Effects>0)bank.Play(voice,Opening,Pulses-1,room.Surface,mix.Effects);
+                return;
+            }
             AudioClip sound=Opening?initial:following[(Pulses-1)%following.Length];
             if(!silent && mix.Effects>0 && sound)
             {
@@ -137,7 +147,7 @@ namespace Sdvig.Yard
                 }
             }
         }
-        public bool AudioReady=>initial && following[0] && following[1] && following[2];
+        public bool AudioReady=>bank!=null || initial && following[0] && following[1] && following[2];
         public void Mute(bool silent)=>reflections.mute=voice.mute=silent;
 
         // Only player input can take out a retained offset. Ending a burst, closing a

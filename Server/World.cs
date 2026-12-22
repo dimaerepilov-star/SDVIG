@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 namespace Sdvig;
 
 public record Controls(double Forward = 0, double Right = 0, double Yaw = 0, double Pitch = 0,
-    bool Run = false, bool Fire = false, int Zone = 0, int Seq = 0);
+    bool Run = false, bool Fire = false, int Zone = 0, int Seq = 0, bool Drive = false, bool Brake = false);
+
+public record OfflinePayment(int Contract,int Amount);
 
 public class Player
 {
@@ -21,8 +23,17 @@ public class Player
     public Part[] Pack { get; set; } = Workshop.Starter();
     public int Repairs { get; set; }
     public List<int> Accepted { get; set; } = [];
+    public int RaidContracts {get;set;}
+    public long RaidContractPay {get;set;}
+    public List<OfflinePayment> OfflinePayments {get;set;}=[];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? DistrictRewards {get;set;}
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool ProspectorAvailable {get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public HashSet<int>? PreviousAreas {get;set;}
     public int Zone { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public long PresentUntil {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool RaidDeath {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int EntryFrom {get;set;}
     public int HubDesk { get; set; }
     public double X { get; set; }
     public double Y { get; set; }
@@ -33,8 +44,8 @@ public class Player
     [JsonIgnore] public double Lift,Vertical,Landing;
     [JsonIgnore] public double Feet=>Y+Perch+Lift;
     [JsonIgnore] public double EyeHeight=>Stance switch{1=>1.13,2=>.44,_=>Physics.Eye};
-    [JsonIgnore] public double BodyHeight=>Stance switch{1=>1.38,2=>.67,_=>1.79};
-    [JsonIgnore] public double Pace=>Speed*(Stance switch{1=>.30,2=>.18,_=>1});
+    [JsonIgnore] public double BodyHeight=>Locomotion.Height(Stance);
+    [JsonIgnore] public double Pace=>Speed*Locomotion.PaceFactor(Stance);
     [JsonIgnore] public bool Sprint=>Keys.Run && Stance==0 && Dragging==0 && Body?.Mobility is not <.7;
     public void Grounded(bool reset=false)
     {
@@ -52,6 +63,8 @@ public class Player
     public int Health { get; set; }=100;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Body? Body {get;set;}
     [JsonIgnore] public int Dragging {get;set;}
+    [JsonIgnore] public bool OnShoulders {get;set;}
+    [JsonIgnore] public bool CarryingPartner=>Dragging!=0 && OnShoulders;
     public int Kits { get; set; }=1;
     public bool Parcel { get; set; }
     public Batch? Making {get;set;}
@@ -119,9 +132,9 @@ public class Player
     [JsonIgnore] public double ReloadTime => Stats.ReloadTime*(Body?.Hands==true?1.18:1) /
         (1 + Progress.Rank("flow") * .04 + Math.Min(5, Progress.Practice(Stats.Mode) / 5) * .03);
     [JsonIgnore] public int MaxShield => Body==null?Stats.Armor + Kit.Armor + Progress.Rank("shield") * 5 + Wardrobe.Protection(this):Wardrobe.Protection(this);
-    [JsonIgnore] public double Speed => 4.2 * (1 + Progress.Rank("speed") * .03 + Kit.Mobility * .01 + (Campaign?(5-PackWidth)*.03:0))
+    [JsonIgnore] public double Speed => ActorActions.WalkSpeed * (1 + Progress.Rank("speed") * .03 + Kit.Mobility * .01 + (Campaign?(5-PackWidth)*.03:0))
         * (Grid==null?1:1-CarryLoad.Of(this).Penalty*.01)
-        * (Zone>0?(Body?.Mobility??1)*Wardrobe.Pace(this)*(Dragging>0?.52:1):1);
+        * (Zone>0?(Body?.Mobility??1)*Wardrobe.Pace(this)*(CarryingPartner?.68:Dragging>0?.52:1):1);
 
     public void Stop()
     {
@@ -147,9 +160,29 @@ public record Notice(int To, string Message, string Tone = "info");
 
 public class World
 {
+    internal PatrolTrace? PatrolTrace {get;set;}
+    public event Action<string,string,string,int,int>? WeaponEvent;
+    internal event Action<Player,string>? SettlementWeaponEvent;
+    internal void RecordWeapon(Player p,string kind)
+    {
+        WeaponEvent?.Invoke("player",kind,p.Display[0].Kind,p.Ammo,FieldSupply.Available(p));
+        SettlementWeaponEvent?.Invoke(p,kind);
+    }
+    internal void RecordWeapon(Target t,Sector map,string kind,int reserve)=>
+        WeaponEvent?.Invoke("npc",kind,(t.Outfit??map.RivalGear)[0].Kind,t.Rival!.Ammo,reserve);
+
+    internal void StartReload(Player p)
+    {
+        p.Reload=p.ReloadTime;
+        RecordWeapon(p,"reloadStart");
+    }
+
     public const int CurrentVersion = 20;
     public int Version { get; set; } = CurrentVersion;
     public ExpeditionRules? Rules {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SettlementLayoutHash {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SettlementScenario {get;set;}
+    internal SettlementCampaign? SettlementTrial {get;set;}
     public Guid WorldId { get; set; } = Guid.NewGuid();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public YardRound? Yard { get; set; }
@@ -178,6 +211,7 @@ public class World
     internal int? LegacyAlloy { get; set; }
     public int BaseLevel { get; set; }
     public HashSet<string> Research { get; set; } = [];
+    public Dictionary<string,OperationReceipt> Operations {get;set;} = [];
     public List<string> Log { get; set; } = [];
 
     [JsonIgnore] public int UpgradeCost => (15 + BaseLevel * 10) * Rubles.Unit;
@@ -186,6 +220,7 @@ public class World
     [JsonIgnore] public HashSet<int> Online { get; } = [];
     [JsonIgnore] public HashSet<int> LineUpdates { get; } = [];
     [JsonIgnore] public bool Changed { get; set; }
+    [JsonIgnore] internal bool CommitAfterTick { get; set; }
 
     public static World New()
     {
@@ -212,8 +247,12 @@ public class World
             int id = Players.Count + 1;
             p = new Player { Name = $"Механик {id:00}", Id = id };
             if(Rules!=null){p.Gear=LoadoutDraft.Free();p.Draft=Rack.ToArray();p.PackWidth=FieldPacks.Basic;}
+            if(Rules!=null && Home!=null)p.Wallet=150000;
             Players.Add(token, p);
         }
+        if(Rules!=null && Maps.TryGetValue(p.Zone,out var district) && district.Region!=0 && !Online.Contains(p.Id))
+            RaidSites.Resume(this,p,district);
+        p.PresentUntil=0;
         Online.Add(p.Id);
         p.Native=startInYard;
         if(Rules!=null){p.Body??=Body.Fresh(p);p.Relations??=new();UnifiedTrade.Restore(this,p);}
@@ -256,8 +295,14 @@ public class World
         else scene.Flights.Clear();
     }
 
-    public void Disconnect(Player p)
+    public void Disconnect(Player p,bool voluntary=false)
     {
+        if(!Online.Contains(p.Id))return;
+        if(Rules!=null && Maps.TryGetValue(p.Zone,out var district) && district.Region!=0)
+        {
+            if(p.Body?.State==Body.Final)Return(p,false,true);
+            else p.PresentUntil=voluntary?0:ShiftTicks+120*30;
+        }
         LeaveScene(p);
         if(Rules!=null && p.Zone==-1)Return(p,false);
         Online.Remove(p.Id);
@@ -277,6 +322,8 @@ public class World
         Changed = true;
     }
 
+    internal static readonly (double X,double Z)[] RaidArrivalOffsets=[(0,0),(1.25,1.15),(-1.25,1.15),(0,-1.35)];
+
     public void Enter(Player p, Sector sector)
     {
         // Change kits only between outings. A late join or reconnect must not
@@ -285,16 +332,17 @@ public class World
             sector.EquipRivals(p.Gear);
         p.SearchBox=0;
         p.HubDesk=0;
+        p.EntryFrom=0;
         p.Zone = sector.Id;
         p.Grounded(true);
         // Keep the first arrival centred. Other players can enter the same sector independently.
-        (double X, double Z)[] pads = [(0, 0), (1.25, 1.15), (-1.25, 1.15), (0, -1.35)];
-        (p.X,p.Z)=RaidSites.Arrival(this,p,sector,sector.StartX,sector.StartZ,pads);
+        (p.X,p.Z)=RaidSites.Arrival(this,p,sector,sector.StartX,sector.StartZ,RaidArrivalOffsets);
         p.Dragging=0;
         if(p.Body==null)p.Health=100;
         else if(sector.Id>0)p.Body.Begin();
         p.Kits=sector.Id<=0?0:Locker?.Projects.Contains("clinic")==true?2:1;
         p.DownTime=p.TripTime=0;
+        p.RaidContracts=0;p.RaidContractPay=0;
         p.AirChecked=false;
         p.Action=null; p.Parcel=false; p.BagRevision++; p.Rescues=0; p.LastFullHint=-10;
         p.Y = sector.District?.Height(p.X,p.Z) ?? 0;
@@ -390,6 +438,7 @@ public class World
         if(zone>0)
         {
             var m=Maps[zone];
+            if(m.Region>0)p.Relations?.BaseUsed.Clear();
             if(extract){Economy.SettleExit(this,p,m);Sdvig.Routes.ArrivedHome(this,p,m);}
             if(p.Parcel&&extract)
             {
@@ -405,8 +454,16 @@ public class World
                 amount-(extract?cargo:0),saved,extract?0:cargo-saved,parcel,sample,p.Rescues,(int)(p.TripTime+1e-8),m.Complete,ScrapInStorage:Locker!=null);
         }
         if(zone>0 && Locker!=null)Salvage.Return(this,p,extract,down);
+        if(zone>0 && p.LastTrip!=null)
+        {
+            p.LastTrip=p.LastTrip with {Contracts=p.RaidContracts,ContractPay=p.RaidContractPay};
+            p.RaidContracts=0;p.RaidContractPay=0;
+            CommitAfterTick=true;
+        }
         if(zone==-1 && Rules!=null)LoadoutDraft.EndTrial(p);
         p.Cargo = 0;
+        if(down && Rules!=null && Maps[zone].Region!=0 && p.Body?.State==Body.Final)p.RaidDeath=true;
+        p.EntryFrom=0;
         if(zone>0 && p.Body!=null)p.Body.Back(p);
         if(p.Body==null)p.Health=100;
         p.Dragging=0;p.Action=null;p.Kits=0;p.Parcel=false;p.DownTime=0;
@@ -418,6 +475,7 @@ public class World
         {
             if((Maps[zone].Complete || Jobs!=null && Maps[zone].Region==0) && !Players.Values.Any(other=>other.Zone==zone))Maps.Remove(zone);
             if(Rules!=null && Locker!=null)RaidSites.Finish(this,p,zone,extract);
+            if(Rules!=null && Locker!=null && p.Native)p.ProspectorAvailable=true;
         }
         Changed = true;
     }
@@ -460,6 +518,7 @@ public class World
         foreach (var member in Players.Values)
         {
             if (!member.Accepted.Remove(id)) continue;
+            if(field==null && member.Zone>0)member.RaidContracts++;
             member.Progress.Wins++;
             member.Progress.Points++;
             beneficiaries++;
@@ -483,7 +542,7 @@ public class World
             if(Rules!=null)Locker.Trade.Contract(goal);
             Locker.Orders.Record(this,goal,1,"Смена");
         }
-        Economy.PayCrew(this,crew,reward,$"Контракт №{id}",field);
+        Economy.PayCrew(this,crew,reward,$"Контракт №{id}",field,districtId:field==null?id:null);
         Report($"Контракт №{id} закрыт. Зачёт у {beneficiaries} чел. Награда {Rubles.Format(reward)}");
     }
 }

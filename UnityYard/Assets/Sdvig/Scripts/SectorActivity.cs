@@ -33,10 +33,29 @@ namespace Sdvig.Yard
             if(landingSound)landingSound.mute=muted;
             if(sail)sail.mute=muted;
             foreach(var m in machines.Values)m.rollers.mute=muted;
-            foreach(var v in actors.Values)v.avatar.Mute(muted);
+            foreach(var v in actors.Values)
+            {
+                v.avatar.Mute(muted);
+                if(v.emitter)v.emitter.mute=muted || v.disarmed;
+            }
         }
 
         // The actual imported character, jacket and bag use the same animator as the entrance.
+        internal bool Visible203(Camera camera,Target target,string phase,float time)
+        {
+            if(!actors.TryGetValue(-1-target.id,out var v) || !v.active || !v.avatar.Root.gameObject.activeInHierarchy)return false;
+            var root=v.avatar.Root;
+            var chest=root.position+Vector3.up*1.1f;
+            var screen=camera.WorldToViewportPoint(chest);
+            var planes=GeometryUtility.CalculateFrustumPlanes(camera);
+            int models=root.GetComponentsInChildren<Renderer>().Count(r=>r.enabled && r.isVisible &&
+                GeometryUtility.TestPlanesAABB(planes,r.bounds));
+            var distance=Vector3.Distance(camera.transform.position,chest);
+            bool clear=!Physics.Linecast(camera.transform.position,Vector3.Lerp(camera.transform.position,chest,.96f));
+            Debug.Log(FormattableString.Invariant($"[Visible203] phase={phase} time={time:R} guid={target.rival.persistentId} target={target.id} hp={target.hp} x={target.x:R} z={target.z:R} rootX={root.position.x:R} rootZ={-root.position.z:R} u={screen.x:R} v={screen.y:R} metres={distance:R} renderers={models} clear={clear}"));
+            return models>0 && clear && screen.z>0 && screen.x>.05f && screen.x<.95f && screen.y>.05f && screen.y<.95f;
+        }
+
         sealed class Visitor
         {
             public YardAvatar avatar;
@@ -44,9 +63,40 @@ namespace Sdvig.Yard
             public Part[] gear;
             public ArmPose arms;
             public ReloadMotion motion;
+            public ModelAudio bank;
+            public AudioSource emitter;
+            public int shots,events;
+            public float lastSound=-100;
             public float remaining,duration;
-            public bool active;
-            public bool resting,gesturing;
+            public bool active,empty;
+            public bool resting,gesturing,disarmed,spared;
+            Transform[] upper,elbow,hand;
+
+            public void UnarmedPose()
+            {
+                if(upper==null)
+                {
+                    var bones=avatar.Rig.GetComponentsInChildren<Transform>(true);
+                    Transform Bone(string suffix)=>Array.Find(bones,b=>b.name.EndsWith(suffix,StringComparison.Ordinal));
+                    upper=new[]{Bone("LeftArm"),Bone("RightArm")};
+                    elbow=new[]{Bone("LeftForeArm"),Bone("RightForeArm")};
+                    hand=new[]{Bone("LeftHand"),Bone("RightHand")};
+                }
+                for(int i=0;i<2;i++)
+                {
+                    if(!upper[i] || !elbow[i] || !hand[i])continue;
+                    float side=i==0?-1:1;
+                    var shoulderDirection=spared?new Vector3(side*.25f,-1,.1f):new Vector3(side,.35f,.08f);
+                    var elbowDirection=spared?new Vector3(side*.04f,-1,.27f):new Vector3(side*.16f,1,.18f);
+                    Aim(upper[i],elbow[i],shoulderDirection);
+                    Aim(elbow[i],hand[i],elbowDirection);
+                }
+                void Aim(Transform joint,Transform child,Vector3 direction)
+                {
+                    joint.rotation=Quaternion.FromToRotation(child.position-joint.position,
+                        avatar.Root.TransformDirection(direction))*joint.rotation;
+                }
+            }
             public float signal,downAt;
             public Work work;
             public Handling handling;
@@ -54,7 +104,7 @@ namespace Sdvig.Yard
         }
         internal ReloadMotion VisitorMotion(int id)=>actors.TryGetValue(id,out var v)?v.motion:null;
 
-        void VisitorAt(int id,Vector3 p,float yaw,bool moving,bool down,bool outOfPlay,Outfit suit,Part[] kit,bool muted,bool armored=false,bool pouch=false,Work work=null,int stance=0,bool air=false,CampaignData.Pose behavior=null,bool chief=false,int cut=0,int helmet=0,int pack=0,float reload=0,float duration=0)
+        void VisitorAt(int id,Vector3 p,float yaw,bool moving,bool down,bool outOfPlay,Outfit suit,Part[] kit,bool muted,bool armored=false,bool pouch=false,Work work=null,int stance=0,bool air=false,CampaignData.Pose behavior=null,bool chief=false,int cut=0,int helmet=0,int pack=0,float reload=0,float duration=0,bool empty=true,int shots=0)
         {
             bool rival=id<0;
             if(!actors.TryGetValue(id,out var v))
@@ -71,11 +121,41 @@ namespace Sdvig.Yard
                 t.localPosition=new Vector3(.11f,1.145f,.33f);
                 t.localRotation=Quaternion.Euler(10,-90,0);
                 t.localScale=Vector3.one*.123f;
-                v.gear=kit;v.equipment=t;v.motion=new ReloadMotion(t,null,null);
+                v.gear=kit;v.equipment=t;
+                v.bank=ModelAudio.For(kit[0].kind);
+                if(v.bank!=null && !v.emitter)
+                {
+                    v.emitter=v.avatar.Root.gameObject.AddComponent<AudioSource>();
+                    v.emitter.playOnAwake=false;
+                    v.emitter.spatialBlend=1;
+                    v.emitter.dopplerLevel=0;
+                    v.emitter.minDistance=3;
+                    v.emitter.maxDistance=45;
+                    v.emitter.volume=.38f;
+                }
+                v.motion=new ReloadMotion(t,v.bank!=null?v.emitter:null,walk.Mix,v.bank);
+                v.shots=shots;
+                v.lastSound=-100;
             }
+            v.disarmed=behavior!=null && (behavior.surrendered || behavior.mode is "surrender" or "spared");
+            v.spared=behavior?.mode=="spared";
+            if(v.emitter)
+            {
+                v.emitter.mute=muted || v.disarmed;
+                if(v.disarmed && v.emitter.isPlaying)v.emitter.Stop();
+            }
+            // A snapshot can report multiple endpoints of one event. Never replay
+            // a visitor's history when they first enter view or change models.
+            if(v.bank!=null && shots>v.shots && !v.disarmed && !down && !muted)
+            {
+                v.bank.Play(v.emitter,Time.unscaledTime-v.lastSound>.64f,v.events++,YardMix.Field(site,p),walk.Mix.Effects);
+                v.lastSound=Time.unscaledTime;
+            }
+            v.shots=shots;
             v.active=true;
             v.remaining=down || duration<=0?0:reload;
             v.duration=duration;
+            v.empty=empty;
             v.work=work;
             v.avatar.Dress(cut,helmet,pack);
             if(!down)v.downAt=0;
@@ -92,7 +172,7 @@ namespace Sdvig.Yard
             v.avatar.Sync(p,yaw,moving&&!down,running,false,rival || suit==null || suit.jacket,
                 rival?cut>0?pack>0:chief || behavior?.place==1:pack>0 || suit==null || suit.backpack,rival?(chief || (-id)%2==0):suit!=null && suit.foreman,armored,pouch,
                 v.resting?2:stance,!v.resting && air,outOfPlay);
-            if(v.resting && v.equipment.gameObject.activeSelf)v.equipment.gameObject.SetActive(false);
+            if((v.resting || v.disarmed) && v.equipment.gameObject.activeSelf)v.equipment.gameObject.SetActive(false);
         }
 
         void StockInView(Point[] sites)
@@ -110,7 +190,9 @@ namespace Sdvig.Yard
                     }
                     DestroyNow(existing.root);
                 }
-                var obj=CampaignLibrary.Root(root,"Находка "+d.id);
+                bool settlementCabinet=settlement && d.kind=="cabinet" &&
+                    (new Vector2(d.x,d.z)-settlement.CabinetAt).sqrMagnitude<1;
+                var obj=CampaignLibrary.Root(settlementCabinet?settlement.Interior:root,"Находка "+d.id);
                 obj.position=d.Pos;
                 void Place(GameObject model,Vector3 position,Vector3 size,float turn=0)
                 {
@@ -168,6 +250,8 @@ namespace Sdvig.Yard
             foreach(int id in removed){DestroyNow(containers[id].root);containers.Remove(id);}
         }
 
+        internal bool ContainerVisible(int id)=>containers.TryGetValue(id,out var entry) && entry.root.gameObject.activeInHierarchy;
+
         bool siteModern;
         float receivedAt;
         public void FrameUpdate(State state,Frame f,bool muted)
@@ -185,7 +269,7 @@ namespace Sdvig.Yard
             {
                 if(p.id==state.me.id || !InView(p))continue;
                 var member=Array.Find(state.team,t=>t.id==p.id);
-                if(member?.gear?.Length>0)VisitorAt(p.id,p.Pos,p.yaw*Mathf.Rad2Deg,p.moving,p.down>0,p.body?.state is 2 or 3,member.outfit,member.gear,muted,member.armored,member.pouch,p.action,p.stance,p.air,cut:member.cut,helmet:member.helmet,pack:member.packWidth,reload:p.reload,duration:member.reloadTime);
+                if(member?.gear?.Length>0)VisitorAt(p.id,p.Pos,p.yaw*Mathf.Rad2Deg,p.moving,p.down>0,p.body?.state is 2 or 3,member.outfit,member.gear,muted,member.armored,member.pouch,p.action,p.stance,p.air,cut:member.cut,helmet:member.helmet,pack:member.packWidth,reload:p.reload,duration:member.reloadTime,empty:p.ammo==0,shots:p.shots);
             }
             foreach(var target in f.targets)
             {
@@ -200,7 +284,7 @@ namespace Sdvig.Yard
                         VisitorAt(-1-target.id,target.Pos-Vector3.up*1.55f,180-pose.yaw*Mathf.Rad2Deg,pose.speed>.05f,target.down || target.hp<=0,target.hp<=0,null,kit,muted,
                             armored:uniform?.cut>0 || !string.IsNullOrEmpty(target.chief),behavior:pose,chief:!string.IsNullOrEmpty(target.chief),
                             cut:uniform?.cut??0,helmet:uniform?.helmet??0,pack:uniform?.packWidth??0,
-                            reload:pose.reload,duration:uniform?.reloadTime??site.rivals.reloadTime);
+                            reload:pose.reload,duration:uniform?.reloadTime??site.rivals.reloadTime,shots:pose.shots);
                     }
                     continue;
                 }
@@ -261,7 +345,13 @@ namespace Sdvig.Yard
             foreach(var v in actors.Values)
             {
                 v.avatar.Render(Time.unscaledDeltaTime);
-                v.motion.Advance(v.remaining,v.duration,Time.unscaledTime-receivedAt,true);
+                if(v.disarmed)
+                {
+                    v.handling=default;
+                    if(!v.resting)v.UnarmedPose();
+                    continue;
+                }
+                v.motion.Advance(v.remaining,v.duration,Time.unscaledTime-receivedAt,walk.Muted,v.empty);
                 if(v.resting){v.handling=default;continue;}
                 v.handling.Advance(v.work,Time.unscaledDeltaTime);
                 float reach=v.handling.weight,low=v.avatar.LowPose;
@@ -404,7 +494,8 @@ namespace Sdvig.Yard
     internal sealed class ArmPose
     {
         readonly Transform[] upper=new Transform[2],fore=new Transform[2],palm=new Transform[2];
-        public ArmPose(Animator rig)
+        public ArmPose(Animator rig) : this(rig.transform) {}
+        public ArmPose(Transform rig)
         {
             var bones=rig.GetComponentsInChildren<Transform>(true);
             for(int i=0;i<2;i++)
@@ -414,17 +505,22 @@ namespace Sdvig.Yard
                 upper[i]=Find("Arm");fore[i]=Find("ForeArm");palm[i]=Find("Hand");
             }
         }
-        public void Hold(Transform model,Handling handling=default,bool firstPerson=false,float blend=1,float drop=0,float signal=0,ReloadMotion reloading=null)
+        public void Hold(Transform model,Handling handling=default,bool firstPerson=false,float blend=1,float drop=0,float signal=0,ReloadMotion reloading=null,Vector3? support=null,Vector3? grip=null,float aim=0)
         {
             if(blend<=0)return;
+            bool shift=reloading!=null?reloading.IsShift:model.name=="shift" && model.Find("shift-slide");
             for(int i=0;i<2;i++)
             {
                 var a=upper[i];var b=fore[i];var c=palm[i];
                 if(!a || !b || !c)continue;
-                var target=model.TransformPoint(model.name=="shift"?
+                var target=model.TransformPoint(shift?
+                    (i==0?new Vector3(-.71f,-.788f,.736f):new Vector3(-1.149f,-.726f,.058f)):
+                    model.name=="shift"?
                     (i==0?new Vector3(-.36f,-.73f,-.33f):new Vector3(-.66f,-.615f,.152f)):
                     (i==0?new Vector3(1.11f,-.4f,-.13f):new Vector3(-.69f,-.51f,.065f)));
-                if(reloading!=null && reloading.Weight>0)
+                var anchor=i==0?support:grip;
+                if(anchor.HasValue)target=model.TransformPoint(anchor.Value);
+                if(reloading!=null && reloading.Weight>0 && (i==0 || !anchor.HasValue))
                     target=i==0?reloading.LeftWrist(target):reloading.RightWrist(target);
                 if(i==1 && signal>0)
                     target=Vector3.Lerp(target,model.parent.TransformPoint(new Vector3(.26f,1.43f+drop,.12f)),Mathf.SmoothStep(0,1,signal));
@@ -434,12 +530,21 @@ namespace Sdvig.Yard
                 float l=Vector3.Distance(a.position,b.position),r=Vector3.Distance(b.position,c.position);
                 float d=Mathf.Clamp(v.magnitude,.01f,Mathf.Max(.01f,l+r-.0001f));
                 float len=Mathf.Clamp((d*d+l*l-r*r)/(2*d),0,l);
-                var pole=Vector3.ProjectOnPlane(model.parent.TransformDirection(new Vector3(i==0?-.71f:.64f,-1,-.38f)),v).normalized;
+                var bend=i==0?new Vector3(-.71f,-1,-.38f):new Vector3(.64f+aim,-1+.78f*aim,-.38f);
+                var pole=Vector3.ProjectOnPlane(model.parent.TransformDirection(bend),v).normalized;
                 var elbow=a.position+v.normalized*len+pole*Mathf.Sqrt(Mathf.Max(0,l*l-len*len));
                 var upperRest=a.localRotation;
                 var foreRest=b.localRotation;
                 a.rotation=Quaternion.FromToRotation(b.position-a.position,elbow-a.position)*a.rotation;
                 b.rotation=Quaternion.FromToRotation(c.position-b.position,target-b.position)*b.rotation;
+                if(shift && i==1)
+                {
+                    // The imported hand pivot is at the cuff. Keep the glove orientation
+                    // model-relative while the elbow solver follows the moving target.
+                    float strength=blend*(1-handling.weight)*(1-signal);
+                    c.rotation=Quaternion.Slerp(c.rotation,model.rotation*Quaternion.Euler(-23,-8,8),strength);
+                    if(reloading!=null)reloading.GripError=Vector3.Distance(target,c.position);
+                }
                 if(i==0 && reloading!=null && reloading.Weight>0)
                     reloading.ReachError=Vector3.Distance(target,c.position);
                 if(blend<1)

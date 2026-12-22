@@ -233,6 +233,12 @@ namespace Sdvig.Yard
                 0=>family,4=>variant,8 when special=>"frost",_=>keys[slot]
             };
             var root=family=="shift"?Piece("shift",parent,layer):Root(parent,style=="victoria"?"shift":"Комплект");
+            var wearParent=root;
+            if(style=="shift")
+            {
+                wearParent=Piece("shift-slide",root,layer);
+                Piece("4/shift",root,layer);
+            }
             void Decorate(string key,string enamel,float x=0,float y=0,float scale=1)
             {
                 if(!catalog.ContainsKey(key))return;
@@ -249,6 +255,8 @@ namespace Sdvig.Yard
             {
                 string fit=keys[1]=="swift"?"swift":"fort";
                 Decorate("shell/"+style+"/"+(small?"":fit+"/")+coat,finish);
+                if(small && fit=="swift")Decorate("1/victoria/swift",finish);
+                if(keys[2]=="loop")Decorate("2/"+style+"/loop",finish);
                 if(!small && string.IsNullOrEmpty(keys[5]))Decorate("trim/"+style,null,fit=="swift"?-.81f:0);
                 if(!string.IsNullOrEmpty(keys[4]))
                     Decorate("4/"+style+"/"+keys[4]+"/"+coat,finish);
@@ -263,6 +271,8 @@ namespace Sdvig.Yard
                     if(small)
                     {
                         if(i==3 || i==7)Decorate(k,finish,.09f,.024f,.44f);
+                        if(i==5)Decorate(k,finish,keys[1]=="swift"?.341f:-.081f,0,.52f);
+                        if(i==6)Decorate(k,finish,.048f,-.103f,.46f);
                         continue;
                     }
                     if(custom && (i==5 || i==6))
@@ -275,7 +285,7 @@ namespace Sdvig.Yard
                 }
             }
             if(keys.Length>WearIndex && keys[WearIndex]!=null && catalog.ContainsKey(keys[WearIndex]))
-                Piece(keys[WearIndex],root,layer);
+                Piece(keys[WearIndex],wearParent,layer);
             return root;
         }
         public void Dispose()

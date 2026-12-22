@@ -11,6 +11,7 @@ namespace Sdvig.Yard
 
     internal sealed partial class Campaign : IDisposable
     {
+        internal static readonly string[] Samples={"shift","victoria","compact","forsa","ks-k","ks-m","granit","rubezh","ks-d","promyslovik"};
         internal enum Page { Board, Rack, Bag, Skills, Base, Garage }
         internal enum Window { None, Lines, Map, Pack, Pause, Plans, Report, Profile, Help, Return, Care, Quote }
         readonly YardCoop host;
@@ -104,7 +105,7 @@ namespace Sdvig.Yard
                     if(next?.me==null || next.missions==null)throw new ArgumentException("Missing campaign snapshot");
                     int last=zone;
                     bool first=state==null;
-                    bool changeHeld=!first && map!=null && last>0 && last==next.me.zone && !Same(state.me.gear,next.me.gear);
+                    bool changeHeld=!first && map!=null && last!=0 && last==next.me.zone && !Same(state.me.gear,next.me.gear);
                     state=next;
                     if(changeHeld)ShowHeld();
                     if(state.making!=null)batchDue=Time.unscaledTime+state.making.left;
@@ -167,6 +168,9 @@ namespace Sdvig.Yard
         void EnterField(Sector data)
         {
             map=data;
+            // JsonUtility can materialize a default object from a JSON null.
+            if(map.settlement is {} layout && string.IsNullOrEmpty(layout.layoutHash) &&
+                (layout.points==null || layout.points.Length==0))map.settlement=null;
             map.lines=state.missions.FirstOrDefault(m=>m.id==zone)?.lines??Array.Empty<Line>();
             map.blocks??=Array.Empty<Block>();map.bays??=Array.Empty<Bay>();map.passages??=Array.Empty<Opening>();
             yard=walk.West?walk.west.root:walk.east.root;
@@ -191,7 +195,7 @@ namespace Sdvig.Yard
             var layer=LayerMask.NameToLayer("Hands");
             held=art.Rig(look,walk.hands.transform,layer);
             held.localScale=Vector3.one*state.me.stats.model.scale;
-            reloadPose=new ReloadMotion(held,fx,walk.Mix);
+            reloadPose=new ReloadMotion(held,fx,walk.Mix,ModelAudio.For(look[0]));
             flash=GameObject.CreatePrimitive(PrimitiveType.Sphere).transform;
             flash.gameObject.layer=layer;
             Object.Destroy(flash.GetComponent<Collider>());
@@ -203,6 +207,7 @@ namespace Sdvig.Yard
             if(state.manual || look[0]=="ks-m")
                 previewMotion=new RangeResponse(flash,walk.hands.GetComponent<Camera>(),walk.Mix,look[0],state.me.stats,host);
         }
+        internal bool Visible203(Target target,string phase)=>view!=null && view.Visible203(walk.view,target,phase,frame.time);
         void ApplyFrame(Frame snap)
         {
             if(snap.reuseCaches)
@@ -212,7 +217,7 @@ namespace Sdvig.Yard
             }
             var me=Array.Find(snap.players,a=>a.id==state.me.id);
             if(me==null)return;
-            host.motion.Confirm(snap.id,me.ack,me.speed,me.Pos);
+            host.Confirm203(snap.id,me.ack,me.speed,me.Pos,player?.Pos);
             if(player==null)
             {
                 focus=me.Pos+Vector3.up*1.55f;
@@ -234,7 +239,14 @@ namespace Sdvig.Yard
                 if(me.shots>player.shots)
                 {
                     if(previewMotion!=null)previewMotion.Confirm(me.shots,state.me.stats.delay,muted);
-                    else {flashUntil=Time.unscaledTime+.061f;Sound(look[0]=="shift"?"ks-k":look[0]);}
+                    else
+                    {
+                        bool first=Time.unscaledTime-flashUntil>.58f;
+                        flashUntil=Time.unscaledTime+.061f;
+                        var bank=ModelAudio.For(look[0]);
+                        if(bank==null)Sound(look[0]=="shift"?"ks-k":look[0]);
+                        else if(!muted)bank.Play(fx,first,me.shots,host.Surface,walk.Mix.Effects);
+                    }
                 }
                 if(frame.openGates.Length<snap.openGates.Length)Sound("gate");
                 if(me.bagRevision!=player.bagRevision){split=1;confirmDrop=false;}
@@ -243,6 +255,7 @@ namespace Sdvig.Yard
             HearCall(snap,me);
             bool resume=Busy && !(me.action?.left>0) && me.down<=0;
             frame=snap;player=me;
+            host.Applied203(snap.id,snap.time,me.ack,me.Pos,player.Pos);
             if(resume)BeginSearch();
             map.count=frame.count;
             foreach(var line in frame.lines)
@@ -429,7 +442,7 @@ namespace Sdvig.Yard
                 player.exit==3 && map.outing?.freeLift==false))Command(zone<0?"return":"extract",zone);
             if(Down(KeyCode.X) && zone>0)Command("cancel",zone);
             if(Down(KeyCode.H) && zone>0)Command("heal",zone);
-            if(Down(KeyCode.T) && zone>0 && HasBody)Command("drag",zone);
+            if(Down(KeyCode.T) && zone>0 && HasBody)Command("drag",zone,run?"carry":"");
             if(!Captures || host.CampaignTesting)return;
             float Axis(KeyCode a,KeyCode b)=>(Input.GetKey(a)?1:0)-(Input.GetKey(b)?1:0);
             float sensitivity=Mathf.Lerp(2.1f,1f,raise);
@@ -488,10 +501,11 @@ namespace Sdvig.Yard
                 cameraRotation=Quaternion.Slerp(directionPose,cameraRotation,Mathf.SmoothStep(0,1,fall));
             }
             cam.transform.SetPositionAndRotation(focus,cameraRotation);
+            host.Camera203(frame.id,frame.time,player.ack,player.Pos,goal,cam.transform.position);
             previewMotion?.Project(cam,yaw,tilt);
             view.Animate(frame.time+Time.unscaledTime-updated);
             bool show=(player.down<=0 || handling.medic && handling.weight>.01f) && window!=Window.Map && !(look[3]=="horizon" && raise>.76f);
-            reloadPose.Advance(player.down>0?0:player.reload,state.me.reloadTime,Time.unscaledTime-updated,muted);
+            reloadPose.Advance(player.down>0?0:player.reload,state.me.reloadTime,Time.unscaledTime-updated,muted,player.ammo==0);
             walk.hands.Show(show,walking?(gait=="run"?"run":"walk"):"idle",state.me.outfit?.jacket??true,reloadPose.Lean,cycles);
             bool treat=show && handling.medic && handling.weight>.12f;
             if(firstAid.gameObject.activeSelf!=treat)firstAid.gameObject.SetActive(treat);
@@ -509,6 +523,7 @@ namespace Sdvig.Yard
             Vector3 front=new Vector3(pose.side*.79f, -pose.drop*.64f+bob,pose.depth);
             bool compactView=look[0] is "shift" or "victoria";
             if(compactView)front+=new Vector3(-.035f,.048f,.017f);
+            if(look[0]=="shift")front+=new Vector3(-.023f,.047f,0);
             float aimY=compactView?.326f:look[3]=="horizon"?.925f:look[3]=="mini"?.848f:look[3]!=null?.939f:.635f;
             if(look[0]=="victoria" && look[3]!=null)aimY=.024f+.44f*(look[3]=="horizon"?.925f:look[3]=="mini"?.848f:.939f);
             var aim=new Vector3(0,-aimY*pose.scale,pose.depth+(look[3]==null?.05f:-.07f));

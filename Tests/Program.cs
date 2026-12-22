@@ -1,6 +1,80 @@
 using Sdvig;
 using static Sdvig.Physics;
 
+if(args is ["--ai2032", ..]){Ai2032.Run(args.Skip(1).ToArray());return;}
+if(args is ["--ai2031", ..]){Ai2031.Run(args.Skip(1).ToArray());return;}
+if(args is ["--gear203"]){Gear203.Run();return;}
+if(args is ["--npc203"]){Npc203.Run();return;}
+if(args is ["--backup203"]){await Backup203.Run();return;}
+if(args is ["--coop204"]){await Online.Coop204();return;}
+if(args is ["--patrol204"]){Patrol204.Run();return;}
+if(args is ["--patrol204",var layout204]){Patrol204.Run(layout204);return;}
+if(args is ["--return203"]){await Return203.Run();return;}
+if(args is ["--tx203", ..]){await Tx203.Run(args);return;}
+if(args is ["--sqlite203"]){LootChecks.Sqlite203();return;}
+if(args is ["--unity-raid",var folder]){Online.PrepareUnityRaid(folder);return;}
+if(args is ["--raid-loop"])
+{
+    LootChecks.RepeatFreeKit();
+    LootChecks.ProspectorUnlock();
+    PatrolContractRecoveryChecks.Run();
+    DistrictRefreshReconnectChecks.Run();
+    LootChecks.RescueExit();
+    DistrictPartnerDeliveryChecks.Run();
+    await Online.CoopDelivery();
+    await Online.OfflineDistrictPayout();
+    await Online.RescuePeers();
+    await Online.RescueBoundaryPeers();
+    await Online.NpcFirstFind();
+    Console.WriteLine("PASS raid loop");
+    return;
+}
+if(args is ["--prospector-unlock"]){LootChecks.ProspectorUnlock();Console.WriteLine("PASS prospector unlock");return;}
+if(args is ["--offline-payout"]){await Online.OfflineDistrictPayout();return;}
+if(args is ["--q202"]){await Online.PrivateTradeQuotes();return;}
+if(args is ["--e202"]){DistrictJobChecks.Settlements();DistrictJobChecks.SettlementTrade();DistrictPartnerDeliveryChecks.Run();return;}
+if(args is ["--p202"]){DistrictRewardChecks.Run();return;}
+if(args is ["--raid-team"]){PatrolAidPostChecks.Run();await Online.OfflineDistrictPayout();return;}
+if(args is ["--combat-reconnect"]){await Online.CombatReconnect();return;}
+if(args is ["--campaign-slice"])
+{
+    PatrolDecisionChecks.Run();
+    PatrolBudgetChecks.Run();
+    BackgroundPatrolChecks.Run();
+    Console.WriteLine("PASS patrol decisions");
+    SqliteWorldChecks.Run();
+    Console.WriteLine("PASS SQLite recovery");
+    BaseStorageChecks.Run();
+    LootChecks.SpecializedCases();
+    Console.WriteLine("PASS storage");
+    return;
+}
+
+if(args is ["--settlement-events"]){SettlementEvents.Export();return;}
+if(args is ["--settlement-live-drive"]){SettlementVehicleChecks.Run();return;}
+if(args is ["--settlement-lab"]){SettlementChecks.Run();return;}
+if(args is ["--check-district",var layoutFile])
+{
+    try { SettlementChecks.CheckLayout(layoutFile); }
+    catch(Exception e) when(e is InvalidDataException or IOException or System.Text.Json.JsonException
+        or KeyNotFoundException or InvalidOperationException or FormatException)
+    {
+        Console.Error.WriteLine($"{layoutFile}: {e.Message}");
+        Environment.ExitCode=1;
+    }
+    return;
+}
+if(args is ["--actor-actions"])
+{
+    LootChecks.Packing();
+    LootChecks.Selection();
+    LootChecks.Contest();
+    LootChecks.Trophy();
+    LootChecks.Save();
+    Console.WriteLine("PASS  Actor actions: packing, selection, contest, trophy, save");
+    return;
+}
+
 if(args is ["--survey-world",var surveyDir,var surveyPort]){LootChecks.CareWorld(surveyDir,int.Parse(surveyPort),true,true);return;}
 if(args is ["--tour-world",var tourDir,var tourPort]){LootChecks.CareWorld(tourDir,int.Parse(tourPort),true,true,quiet:true);return;}
 if(args is ["--cross-world",var crossDir,var crossPort]){LootChecks.CareWorld(crossDir,int.Parse(crossPort),true,quiet:true);return;}
@@ -25,7 +99,9 @@ if (args is ["--bags"]) {LootChecks.FieldBags();Console.WriteLine("PASS  Field b
 if (args is ["--tempo"]) {LootChecks.RifleCadence();Console.WriteLine("PASS  Range timing");return;}
 if (args is ["--draft"]) {LootChecks.Drawing();Console.WriteLine("PASS  Draft");return;}
 if (args is ["--trade"]) {LootChecks.PersonalTrade();Console.WriteLine("PASS  Trade");return;}
-if (args is ["--care"]) {LootChecks.AidStates();LootChecks.FieldTreatment();LootChecks.Clothing();Console.WriteLine("PASS  Care");return;}
+if (args is ["--care"]) {LootChecks.RescueExit();LootChecks.AidStates();LootChecks.FieldTreatment();LootChecks.Clothing();Console.WriteLine("PASS  Care");return;}
+if (args is ["--equal-walk"]) {MotionChecks.EqualWalk();MotionChecks.Traverse();Console.WriteLine("PASS movement");return;}
+if (args is ["--weapon-cycle"]) {OutingChecks.Rivals();OutingChecks.Occlusion();Console.WriteLine("PASS weapon cycle");return;}
 if (args is ["--focus"]) {PatrolChecks.Awareness();return;}
 if (args is ["--prizes"]) {PatrolChecks.Prizes();return;}
 if (args is ["--groups"]) {PatrolChecks.Groups();return;}
@@ -39,6 +115,8 @@ if (args is ["--catalog"]) {CatalogChecks.Run();NpcBodyChecks.Run();FactionLinkC
 if (args is ["--exits"]) {EvacuationChecks.Run();return;}
 if (args is ["--field-kit"]) {FieldKitChecks.Run();return;}
 if (args is ["--raid-reset"]) {RaidResetChecks.Run();return;}
+if (args is ["--network-stats"]) {await Online.NetworkStatistics(Path.Combine("artifacts","network-2.0.3","hub-and-combat.json"));return;}
+if (args is ["--coop-delivery"]) {await Online.CoopDelivery();return;}
 if (args is ["--kit-peers"]) {await Online.FieldKitPeers();return;}
 if (args is ["--air-peers"]) {await Online.AirDropPeers();return;}
 if (args is ["--paths"]) {PatrolChecks.WalkGraph();return;}
@@ -54,6 +132,23 @@ static void Test(string name, Action test)
     Console.WriteLine($"PASS  {name}");
 }
 
+Test("Patrol decisions",PatrolDecisionChecks.Run);
+Test("Garage projects and route credit",LootChecks.GarageProgression);
+Test("Patrol covering aid",PatrolAidCoverChecks.Run);
+Test("Cooperative district deliveries",DistrictPartnerDeliveryChecks.Run);
+Test("Joint evacuation with an unconscious partner",LootChecks.RescueExit);
+Test("Patrol assistance",PatrolAidChecks.Run);
+Test("Leg injury and jumping",LegJumpChecks.Run);
+Test("Patrol succession",PatrolCommandChecks.Run);
+Test("Loaded jump",LoadedJumpChecks.Run);
+Test("Patrol memory after mercy",PatrolMercyChecks.Run);
+Test("Jump parity",JumpParityChecks.Run);
+Test("Moving reload parity",MovingReloadChecks.Run);
+Test("Patrol purchases and budget",PatrolBudgetChecks.Run);
+Test("Background patrol delivery",BackgroundPatrolChecks.Run);
+Test("SQLite recovery",SqliteWorldChecks.Run);
+Test("Campaign storage",BaseStorageChecks.Run);
+Test("Specialized cases and rewards",LootChecks.SpecializedCases);
 Test("Navigation: 1000 factory visits and 1059 continuous returns",PatrolChecks.WalkGraph);
 Test("Prizes: named leader items and worn gear match the encounter, once per save",PatrolChecks.Prizes);
 Test("Patrols: 11 layouts, traffic, staff, late arrival, bounded groups and reload",PatrolChecks.Groups);
@@ -86,6 +181,7 @@ Test("Rubles: v11 and v12 migration, recovery, mixed data and reload",LootChecks
 Test("Rubles: one to four contributors, offline pay, spectator credit and failed exit",LootChecks.CrewPay);
 Test("Rubles: private sale, public sale, voluntary funding and stale requests",LootChecks.MoneyFlow);
 Test("Duty: two owners, three rotating requests, old save, one payout and two more chapters",LootChecks.DutyBoard);
+Test("Movement: equal player and NPC walking distance",MotionChecks.EqualWalk);
 Test("Movement: jump, landing, crawl, overhead clearance, low props, stairs, reconnect",MotionChecks.Traverse);
 Test("Clock: synchronized campaign time, rain, sunset, midnight, idle world, restart",MotionChecks.Time);
 Test("Unity campaign: connected yard, shared workshop and independent routes",CampaignChecks.RoundTrip);
@@ -414,6 +510,7 @@ Test("A world has only one writer and corrupt data stays untouched", () =>
 });
 Test("12 district circuits, all stairs in both directions, stacked loot and stairwell restart",DistrictChecks.Walkthrough);
 ArmoryChecks.Test();
+await Online.CoopDelivery();
 await Online.Test();
 Expedition.Test();
 SortingChecks.Test();

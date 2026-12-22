@@ -2,7 +2,7 @@ namespace Sdvig;
 
 // Durable group schedule. Only the group assignment, route and current leg are saved.
 // The path to a particular stop is computed against the current open doors.
-public sealed class Patrol
+public sealed partial class Patrol
 {
     public int Id {get;set;}
     public Waypoint[] Stops {get;set;}=[];
@@ -10,11 +10,16 @@ public sealed class Patrol
     public double Until {get;set;}
     public double LeftAt {get;set;}
     public int Laps {get;set;}
+    public HashSet<Guid> Departed {get;set;}=[];
     public int Count {get;set;}
     public string Task {get;set;}="round";
     public double BusyUntil {get;set;}
     public int Origin {get;set;}
+    public PatrolOutfitter? Outfitter {get;set;}
     public SupplyRun? Errand {get;set;}
+    public int? Commander {get;set;}
+    public double ElectionAt {get;set;}
+    [System.Text.Json.Serialization.JsonInclude] internal Guid? VacatedLeader {get;set;}
     public bool Dispatched {get;set;}
 
     public static bool Valid(Sector m)
@@ -27,7 +32,8 @@ public sealed class Patrol
         foreach(var p in m.Patrols)
         {
             if(p==null || p.Id!=++n || p.Stops is not {Length:>=2 and <=24} || p.Index<0 || p.Index>=p.Stops.Length ||
-                p.Count is <1 or >6 || !double.IsFinite(p.BusyUntil+p.Until+p.LeftAt) ||
+                p.Count is <1 or >6 || !double.IsFinite(p.BusyUntil+p.Until+p.LeftAt+p.ElectionAt) || p.ElectionAt<0 ||
+                p.Commander is int id && !m.Targets.Any(t=>t.Id==id && t.Rival?.Team==p.Id) ||
                 p.Stops.Any(q=>!double.IsFinite(q.X+q.Z) || q.X<0 || q.Z<0 || q.X>m.Width || q.Z>m.Depth))return false;
         }
         return m.Targets.All(t=>t!=null && (t.Rival is not {} a || t.Grade is >=0 and <=5 && t.Cut is >=0 and <=3 && t.Hat is (0 or 4 or 5) &&
@@ -94,6 +100,7 @@ public sealed class Patrol
             var t=members[i];
             var a=t.Rival!;
             a.Team=id;a.Place=i;
+            if(a.PersistentId==Guid.Empty)a.PersistentId=Guid.NewGuid();
             a.Yaw=(t.Id*2.39+id*.53)%Math.Tau;
             t.Origin=origin;
             t.Visiting=visiting;
@@ -102,6 +109,7 @@ public sealed class Patrol
                 t.Chief=m.Region switch {2=>"Смотритель",4=>"Литейщик",5=>"Диспетчер",_=>"Старший"};
                 t.Origin=m.Region;
             }
+            a.InitializeMind(m,t);
             t.MaxHp=t.Hp=t.Chief==null?100:148;
             t.Y=Physics.Eye+m.Paths.Ground(Waypoint.At(t));
         }
@@ -165,7 +173,7 @@ public sealed class Patrol
         m.ArrivalTime=m.Time+25;
         if(m.Targets.Count>=45 || m.Targets.Count(t=>t.Hp>0)<3 || m.Patrols!.Count>=23)
         {m.Reserve=0;return;}
-        foreach(var gate in Routes.Crossings(m.Region))
+        foreach(var gate in Routes.Crossings(m))
         {
             var q=new Waypoint(gate.X,gate.Z);
             if(players.Any(p=>p.Zone==m.Id && q.Distance(new(p.X,p.Z))<95))continue;
@@ -187,11 +195,17 @@ public sealed class Patrol
 
     public static void Tick(World w,Sector m,IEnumerable<Player> players)
     {
+        if(m.Patrols is {Count:>0})
+        {
+            if(w.Rules!=null)m.Patrols[0].Track(m,true);
+            m.Patrols[0].HearPlayerShots(m,players);
+        }
         Arrival(w,m,players);
         if(w.Rules!=null && w.Locker!=null && m.Region>0 && m.Caches!=null)SupplyRun.Schedule(w,m,players);
         PatrolMeeting.Tick(m);
         foreach(var team in m.Patrols!)
         {
+            PatrolOutfitter.Prepare(w,m,team);
             if(team.Errand!=null || m.Air?.Called(team.Id)==true)continue;
             if(m.Time<team.Until || m.Time<team.BusyUntil)continue;
             int near=0,alive=0;
@@ -205,6 +219,9 @@ public sealed class Patrol
             if(near==alive || near>0 && m.Time>team.LeftAt+4.5 ||
                 m.Time>team.LeftAt+Math.Max(22,team.Stops[team.Index].Distance(team.Stops[(team.Index+team.Stops.Length-1)%team.Stops.Length])*1.9))
             {
+                if(team.Index==0 && team.Outfitter is {} store)
+                    foreach(var t in m.Targets.Where(t=>t.Rival?.Team==team.Id && Waypoint.At(t).Distance(team.Stops[0])<3.12))
+                        store.Shop(w,m,t);
                 team.NextStop(w,m,near>0);
             }
         }
@@ -215,6 +232,12 @@ public sealed class Patrol
         // A stop belongs to the leg just completed. Pick the next leg and the
         // length of the break once, so reconnecting cannot re-roll either.
         int reached=Index;
+        // A shared patrol requires both departure and arrival with the same partners.
+        if(reached==0)Departed.Clear();
+        var present=map.Targets.Where(t=>arrived && t.Hp>0 && t.Condition?.Unconscious!=true &&
+            t.Rival is {Surrendered:false} r && r.Team==Id && r.PersistentId!=Guid.Empty &&
+            Waypoint.At(t).Distance(Stops[reached])<3.12).Select(t=>t.Rival!).ToArray();
+        if(reached==0)foreach(var member in present)Departed.Add(member.PersistentId);
         var shift=new ShiftCycle((double)w.ShiftTicks/ShiftCycle.Frequency);
         uint variant=unchecked((uint)(map.LootSeed+Id*37+Laps*11+reached*7+shift.Day));
         Index++;
@@ -224,8 +247,22 @@ public sealed class Patrol
             Task=="round" && Stops.Length>4 && Index==Stops.Length-1 && variant%3==0))
         {
             Index=0;Laps++;
+            foreach(var member in present)
+                if(Departed.Contains(member.PersistentId))
+                    foreach(var partner in present)
+                        if(partner!=member && Departed.Contains(partner.PersistentId))
+                            member.SharedRuns[partner.PersistentId]=member.SharedRuns.GetValueOrDefault(partner.PersistentId)+1;
+            Departed.Clear();
         }
         bool rest=arrived && reached==0 && Laps>0;
+        if(rest)
+        {
+            foreach(var member in present)
+                foreach(var mate in present)
+                    if(member!=mate)
+                        member.Bonds[mate.PersistentId]=Math.Min(1,member.Bonds.GetValueOrDefault(mate.PersistentId,.4)
+                            +.02*member.Traits.Attachment);
+        }
         bool inspect=arrived && !rest && reached!=0 && (Task=="post" || variant%3==1);
         double pause=rest?(shift.Sun<.1f?7.4:5.3):inspect?2.8:1.2;
         Until=map.Time+(arrived?pause+.55*(variant%5):.45);

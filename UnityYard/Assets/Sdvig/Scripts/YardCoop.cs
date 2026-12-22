@@ -14,7 +14,10 @@ namespace Sdvig.Yard
         public CampaignArt campaignArt;
         Campaign game;
         YardAtmosphere atmosphere;
+        [HideInInspector] public CampaignSettlement settlementTemplate;
+        bool isolatedCampaignProof;
         internal bool Indoors=>atmosphere?.Covered==true;
+        internal FloorSound Surface=>game?.player==null?FloorSound.Concrete:YardMix.Field(game.map,game.player.Pos);
         internal ShiftCycle Cycle=>atmosphere?.Cycle??new ShiftCycle(0);
         bool homeWest;
         bool InGame => game!=null && game.Active;
@@ -27,7 +30,8 @@ namespace Sdvig.Yard
         internal bool InMenu => menu;
 
 #pragma warning disable 0649 // Filled by JsonUtility from the server.
-        [Serializable] class Header { public string type, reason, message; }
+        [Serializable] class Header { public string type, reason, message, replaceSession; }
+        string pendingReplacement;
         [Serializable] class Person { public int id, zone, credits, joinedOrder; public long wallet; public string name; }
         [Serializable] class Destination { public Person me; }
         [Serializable] class State { public string[] projects; public CampaignData.Ticket duty; public Person me; public Person[] team; public FactoryOrder order; public long balance; public bool manual; }
@@ -90,11 +94,47 @@ namespace Sdvig.Yard
 
         void Start()
         {
+            ModelAudio.Load();
             walk=GetComponent<YardWalk>();
             if (walk.Reviewing) return;
             directory=Path.Combine(Application.persistentDataPath,"YardProfiles");
             var args=Environment.GetCommandLineArgs();
             int index=Array.IndexOf(args,"-yardServer");
+            isolatedCampaignProof=IsIsolatedCampaignProof(args);
+            int installTest=Array.IndexOf(args,"-campaignTest");
+            if(installTest>=0 && installTest+1<args.Length && args[installTest+1] is "install204" or "patch204")
+            {
+                if(!Application.isBatchMode || Array.IndexOf(args,"-testPort")<0){Application.Quit(1);return;}
+                StartCampaignProof(args);
+                ReadSlots();
+                bool create=scenario=="install204";
+                if(worlds.Count!=(create?0:1)){Application.Quit(1);return;}
+                PlaySlot(create?new WorldSlot{title="204"}:worlds[0],create);
+                return;
+            }
+            string remote=null;
+            if(isolatedCampaignProof && Application.isBatchMode && Array.IndexOf(args,"-friend204")>=0)
+            {
+                remote=Environment.GetEnvironmentVariable("SDVIG_GUEST_204");
+                if(!string.IsNullOrEmpty(remote) && (!ShiftAddress.Parse(remote,out _,out var key,out _) || key.Length==0))
+                {
+                    Application.Quit(1);
+                    return;
+                }
+            }
+            if(isolatedCampaignProof)
+            {
+                int world=Array.IndexOf(args,"-foundationWorld");
+                if(index<0 || index+1>=args.Length || !args[index+1].StartsWith("127.0.0.1:",StringComparison.Ordinal) ||
+                    !int.TryParse(args[index+1].Substring("127.0.0.1:".Length),out int port) || port is <1 or >65535 ||
+                    world<0 || world+1>=args.Length || !Guid.TryParseExact(args[world+1],"N",out var id) || id==Guid.Empty)
+                {
+                    Debug.LogError("[Foundation] a loopback server and explicit world ID are required.");
+                    Application.Quit(1);
+                    return;
+                }
+                expectedWorld=id.ToString("N");
+            }
             if (index<0 || index+1>=args.Length)
             {
                 if(Application.isEditor || Array.IndexOf(args,"-yardOnly")>=0 || Array.IndexOf(args,"-yardProof")>=0)return;
@@ -117,8 +157,9 @@ namespace Sdvig.Yard
                 }
                 if(!LocalCampaign(args,Array.IndexOf(args,"-homeWest")>=0))return;
             }
-            else address=args[index+1];
+            else address=string.IsNullOrEmpty(remote)?args[index+1]:remote;
             if (Array.IndexOf(args,"-yardNetProof")>=0) StartProof();
+            if(!StartCampaignMeasure(args))return;
             StartCampaignProof(args);
             Join();
         }
@@ -132,12 +173,16 @@ namespace Sdvig.Yard
             int port=next!=null && next.Named?next.port:west?8828:8827;
             string folder=Path.Combine(root,"CampaignData");
             int probe=Array.IndexOf(args,"-testPort");
-            if(probe>=0 && Array.IndexOf(args,"-campaignTest")>=0)
+            int test=Array.IndexOf(args,"-campaignTest");
+            string options="";
+            if(probe>=0 && test>=0)
             {
                 if(probe+1>=args.Length || !int.TryParse(args[probe+1],out port) || port<21000 || port>48000)return false;
                 folder=Path.Combine(Path.GetDirectoryName(Application.consoleLogPath),"TestData");
+                // The legacy test world starts with a different kit.
+                if(test+1<args.Length && (args[test+1] is "shift-film" or "range-audio" or "model-audio") && next==null)
+                    options=" --create-slot "+Guid.NewGuid().ToString("N")+" --difficulty 1";
             }
-            string options="";
             if(next!=null && next.Named)
             {
                 folder=Path.Combine(folder,"Worlds",next.id);
@@ -151,7 +196,7 @@ namespace Sdvig.Yard
                 UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=root,
                 WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden,
                 Arguments="--campaign --home-layout "+(west?"17005":"17002")+" --port "+port+" --world \""+save+"\" --stop-when-empty"+options+
-                    (probe>=0 && Array.IndexOf(args,"-campaignTest")>=0?
+                    (probe>=0 && test>=0?
                         (Array.IndexOf(args,"-verifyAdapter")>=0?" --room-self-check":" --room-loopback"):"")
             };
             try
@@ -214,10 +259,10 @@ namespace Sdvig.Yard
             Connect();
         }
 
-        void Connect()
+        void Connect(string replacement=null)
         {
             deadline=Time.unscaledTime+9f;
-            socket=new YardSocket(host,access,directory,slot,expectedWorld);
+            socket=new YardSocket(host,access,directory,slot,expectedWorld,replacement);
         }
 
         void ClearVisitors()
@@ -236,6 +281,7 @@ namespace Sdvig.Yard
 
         void Drop()
         {
+            measuredActor=0;
             motion.Clear();
             atmosphere?.Dispose();
             atmosphere=null;
@@ -255,6 +301,7 @@ namespace Sdvig.Yard
 
         void Leave(string reason=null)
         {
+            pendingReplacement=null;
             bool visitor=!string.IsNullOrEmpty(access);
             Drop();
             ResetRoom();
@@ -262,7 +309,7 @@ namespace Sdvig.Yard
             Playing=false;
             firstPerson=help=menu=false;
             Application.runInBackground=wasInBackground;
-            walk.NetworkMode(false);
+            walk.NetworkMode(false,capture:reason==null);
             expectedWorld=null;
             if (reason!=null)
             {
@@ -272,7 +319,7 @@ namespace Sdvig.Yard
             }
         }
 
-        void OnDestroy() { dispatch=false; Drop(); ReleaseConsoleArt(); if(titleFade)Destroy(titleFade); }
+        void OnDestroy() { campaignMeasure?.Dispose(); dispatch=false; Drop(); ReleaseConsoleArt(); if(titleFade)Destroy(titleFade); }
 
         void OnApplicationFocus(bool focused)
         {
@@ -296,12 +343,14 @@ namespace Sdvig.Yard
         void Receive(string data)
         {
             var h=JsonUtility.FromJson<Header>(data);
+            if(ReceiveCampaignMeasure(h.type,data))return;
             if (accepted && socket.MainGame && ReceiveRoom(h.type,data))return;
             if (accepted && socket.MainGame)
             {
                 if (h.type=="state")
                 {
                     var arrival=JsonUtility.FromJson<Destination>(data);
+                    measuredActor=arrival.me.id;
                     if (arrival.me.zone!=Campus)
                     {
                         if (dispatch) CloseDispatch();
@@ -341,6 +390,14 @@ namespace Sdvig.Yard
             switch (h.type)
             {
                 case "refused":
+                    if(h.reason=="busy" && socket.MainGame && Guid.TryParseExact(h.replaceSession,"N",out _))
+                    {
+                        socket.Dispose();
+                        socket=null;
+                        pendingReplacement=h.replaceSession;
+                        walk.Capture(false);
+                        return;
+                    }
                     if (h.reason=="busy" && lastWorld!=null && retries<8)
                     {
                         Retry();
@@ -552,6 +609,9 @@ namespace Sdvig.Yard
 
         void Update()
         {
+            if(pendingReplacement!=null)return;
+            if(isolatedCampaignProof)SampleFrames();
+            campaignMeasure?.Tick(measuredActor,accepted && socket?.MainGame==true && !socket.Closed,SendCampaignProbe);
             if(front)
             {
                 if(campaignTest)CampaignWatch();
@@ -559,7 +619,7 @@ namespace Sdvig.Yard
                 return;
             }
             if (!Active || opened==Time.frameCount) return;
-            if (!proof && !campaignTest && !dispatch && (Input.GetKeyDown(KeyCode.F2) || (menu || !InGame) && Input.GetKeyDown(KeyCode.Escape)))
+            if (!walk.AutomatedInput && !dispatch && (Input.GetKeyDown(KeyCode.F2) || (menu || !InGame) && Input.GetKeyDown(KeyCode.Escape)))
             {
                 if (menu) Resume(); else Open();
                 return;
@@ -614,7 +674,7 @@ namespace Sdvig.Yard
                     }
                     if (KeyDown(KeyCode.R) && Done()==3) CommandToServer("nextRound");
                 }
-                if(campaignTest)return;
+                if(walk.AutomatedInput)return;
                 if(!walk.supply.Inspecting)
                 {
                     heading+=Input.GetAxisRaw("Mouse X")*2.15f;
@@ -628,7 +688,7 @@ namespace Sdvig.Yard
             input.run=false;
             if (proof) DriveProof(input);
             else if (campaignTest) CampaignMove(input);
-            else if (!menu && !dispatch && !MenuChanged)
+            else if (!walk.AutomatedInput && !menu && !dispatch && !MenuChanged)
             {
                 input.forward=(Input.GetKey(KeyCode.W)?1:0)-(Input.GetKey(KeyCode.S)?1:0);
                 input.right=(Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0);
@@ -665,7 +725,7 @@ namespace Sdvig.Yard
             if (firstPerson) walk.view.transform.SetPositionAndRotation(own.Position+Vector3.up*own.Eye+CameraLead,turn);
             bool behind=!firstPerson && walk.Follow(own.Position+Vector3.up*((own.Eye-1.63f)*.68f),turn,true)>(NearDesk>0?(own.Visible?1.86f:2.08f):.72f);
             bool close=walk.supply.Inspect(walk.view,AtCase && !menu && !dispatch,
-                proof || campaignTest ? examine : Input.GetMouseButton(1),own.Jacket);
+                walk.AutomatedInput ? examine : Input.GetMouseButton(1),own.Jacket);
             own.Visible=behind && !close;
             // A second visitor standing at the same tray can otherwise cover the close-up.
             foreach (var actor in crew)

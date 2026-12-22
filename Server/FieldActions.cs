@@ -60,7 +60,7 @@ public static class FieldActions
             return null;
         }
         if(p.Action!=null)return "Действие уже выполняется.";
-        if(cmd.Type=="drag")return FieldCare.Drag(w,p,Friend(w,m,p));
+        if(cmd.Type=="drag")return FieldCare.Drag(w,p,Friend(w,m,p),cmd.Text=="carry");
         if(cmd.Type=="heal")
         {
             if(p.Body!=null)return FieldCare.Self(p,cmd);
@@ -196,6 +196,7 @@ public static class FieldActions
         {
             case "exit":
                 if(a.Id==3 && w.Locker?.Projects.Contains("lift")!=true)p.Grid!.Consume("pass");
+                FieldCare.EvacuatePartner(w,m,p);
                 w.Return(p,true);
                 return;
             case "heal":

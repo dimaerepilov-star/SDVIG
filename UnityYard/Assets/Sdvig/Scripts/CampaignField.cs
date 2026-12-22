@@ -33,15 +33,17 @@ namespace Sdvig.Yard
         string FieldCondition=>HasBody?BodyStatus(player.body,player.health,showNormal:false):ConditionName(player.health,showNormal:false);
         string heardCall;
         float heardUntil;
+        int heardActor,heardSequence;
         void HearCall(Frame snap,Actor me)
         {
             if(frame==null || frame.id!=snap.id){heardUntil=0;return;}
-            if(Time.unscaledTime<heardUntil || me.down>0)return;
+            if(me.down>0)return;
             foreach(var t in snap.targets)
             {
                 var a=t.rival;
                 if(a==null || a.sequence<=0 || a.gesture<=.1f || t.hp<=0 ||
                     (t.Pos-me.Pos).sqrMagnitude>16*16)continue;
+                if(Time.unscaledTime<heardUntil && a.reaction is not ("surrender" or "spared"))continue;
                 var prev=Array.Find(frame.targets,x=>x.id==t.id);
                 if(prev?.rival!=null && prev.rival.sequence>=a.sequence)continue;
                 string speech=a.reaction switch
@@ -49,14 +51,44 @@ namespace Sdvig.Yard
                     "alarm"=>"Эй, сюда!", "lost"=>"Куда он делся?", "listen"=>"Слышали?",
                     "hurt"=>"Я задет!", "back"=>"Отходим!", "heard"=>"Уже иду!",
                     "round"=>"Пора идти.", "rest"=>"Минуту передохнём.", "check"=>"Здесь всё в порядке.",
-                    "greet"=>"Как смена?", "reply"=>"Всё спокойно.", "supply"=>"Груз на месте.", _=>null
+                    "greet"=>"Как смена?", "reply"=>"Всё спокойно.", "supply"=>"Груз на месте.",
+                    "surrender"=>"Сдаюсь! Оружие на земле.", "spared"=>"Спасибо, что отпустил.", _=>null
                 };
-                if(speech==null || !view.HearVoice(t,me,snap.openGates,muted))continue;
+                if(speech==null || !view.HearVoice(t,me,snap.openGates,muted,out bool played))continue;
                 heardCall=(string.IsNullOrEmpty(t.chief)?"Патруль":t.chief)+"    /    "+speech;
                 heardUntil=Time.unscaledTime+1.71f;
+                heardActor=t.id;
+                heardSequence=a.sequence;
+                if(host.PatrolContactProof)
+                    Debug.Log(FormattableString.Invariant($"[G202] line actor={me.id} time={snap.time:F2} id={t.id} sequence={a.sequence} reaction={a.reaction} caption={speech} audioStarted={played}"));
                 break;
             }
         }
+
+        bool DrawPatrolCaption()
+        {
+            if(Event.current.type!=EventType.Repaint || Time.unscaledTime>=heardUntil || player==null || player.down>0 ||
+                string.IsNullOrEmpty(heardCall))return false;
+            Banner(564,heardCall,Amber);
+            return true;
+        }
+
+        internal bool PaintPatrolProofCaption(int actor,int sequence)
+        {
+            if(Event.current.type!=EventType.Repaint || !PatrolCaptionActive(actor,sequence))return false;
+            InitTextStyle();
+            var old=GUI.matrix;
+            try
+            {
+                GUI.matrix=FieldGuiMatrix();
+                return DrawPatrolCaption();
+            }
+            finally {GUI.matrix=old;}
+        }
+
+        internal bool PatrolCaptionActive(int actor,int sequence)=>
+            InField && actor==heardActor && sequence==heardSequence && Time.unscaledTime<heardUntil;
+        internal float PatrolCaptionTextWidth=>textStyle==null?0:textStyle.CalcSize(new GUIContent(heardCall)).x*ui;
 
         void FieldHud()
         {
@@ -146,7 +178,7 @@ namespace Sdvig.Yard
                     foreach(var d in frame.drops)if((d.manual || d.kind=="aid") && string.IsNullOrEmpty(d.sample) && !(d.kind=="material" && HasObjective("scrap")))
                         Marker(d,d.kind=="aid"?"Аптечка":"Находка",d.kind=="aid"?Mint:Paper,7);
                 }
-                if(Time.unscaledTime<heardUntil && player.down<=0)Banner(564,heardCall,Amber);
+                DrawPatrolCaption();
                 if(raise<.66f && !Busy && player.down<=0 && player.reload<=0)
                 {
                     var cross=AimOffset;

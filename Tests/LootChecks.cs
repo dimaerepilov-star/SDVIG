@@ -274,7 +274,7 @@ internal static partial class LootChecks
                     destination.Write(w);
                     Expect(destination.Read().Home!.Supplies.Emptied,"empty service box on restart");
                 }
-                else Expect(returned.Grid!.Used==9 && returned.Grid.Total("metal")==19 && returned.Parcel,"converted browser grid");
+                else Expect(returned.Grid!.Used==8 && returned.Grid.Total("metal")==19 && returned.Grid.Total("aid")==2 && returned.Grid.Total("parcel")==1 && returned.Parcel,"converted browser grid");
                 bool refused=false;
                 try{destination.ImportCampaign(source,Yard17.East);}catch(InvalidDataException){refused=true;}
                 Expect(refused && File.ReadAllBytes(source).SequenceEqual(before),"protect both saves");
@@ -291,10 +291,12 @@ internal static partial class LootChecks
         foreach(var f in Armory.Options(w).Where(f=>f.Preview!=null))
         {
             var stats=f.Stats!;
-            Expect(f.Slot==4 || stats.Magazine==original.Magazine,"capacity source");
+            var parts=Armory.FromKeys(f.Preview!);
+            Expect(stats.Magazine==GameCatalog.Limit(parts[0].Kind,parts.Single(p=>p.Id==4).Kind),"capacity source");
             Expect(f.Slot==0 || stats.VolleyDamage==original.VolleyDamage,"score source");
             Expect(stats.Armor==original.Armor,"protection source");
-            Expect(f.Slot==3 || stats.FieldOfView==original.FieldOfView,"view source");
+            var optic=parts.SingleOrDefault(p=>p.Id==3)?.Kind;
+            Expect(stats.FieldOfView==(optic switch {"mini"=>49,"iris"=>44,"horizon"=>25,_=>53}),"view source");
             Expect(stats.ReadyMs>=90,"animation");
         }
     }

@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Server/**/*.cs" />
+    <Compile Include="UnityYard/Assets/Sdvig/Scripts/DistrictGrid.cs" />
     <Compile Include="UnityYard/Assets/Sdvig/Scripts/FactoryOrder.cs" />
     <Compile Include="UnityYard/Assets/Sdvig/Scripts/HubStop.cs" />
     <Compile Include="UnityYard/Assets/Sdvig/Scripts/ShiftAddress.cs" />

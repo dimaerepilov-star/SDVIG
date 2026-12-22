@@ -10,7 +10,8 @@ public record Block(double X, double Z, double W, double D, double H, bool Crate
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double Y = 0);
 public record Drop(int Id, double X, double Z, int Value, string Sample = "", double Y = 0, string Kind = "material",bool Manual=false,bool Issued=false);
 public record Bolt(double X, double Y, double Z, double Dx, double Dy, double Dz);
-public record Beam(int Owner, double X, double Y, double Z, double Tx, double Ty, double Tz, bool Hit,bool Red=false,bool Final=false);
+public record Beam(int Owner, double X, double Y, double Z, double Tx, double Ty, double Tz, bool Hit,bool Red=false,bool Final=false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Silent=false);
 
 public class Target
 {
@@ -32,6 +33,7 @@ public class Target
     public int Cut {get;set;}
     public int Hat {get;set;}
     public int PackSize {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public Find? HeldWeapon {get;set;}
     public bool Settled {get;set;}
     public bool Visiting {get;set;}
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Part[]? Outfit { get; set; }
@@ -48,11 +50,14 @@ public class Target
 
 public class Sector
 {
+    internal PatrolTrace? PatrolTrace {get;set;}
+    internal SettlementVehicle? SettlementVehicle { get; set; }
     [JsonIgnore] internal List<Simulation.Flight> Flights {get;}=[];
     public int Id { get; set; }
     public int Seed { get; set; }
     public string Theme { get; set; } = "amber";
     public int Region {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public SettlementSite? Settlement {get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool RefreshPending {get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Generation {get;set;}
     [JsonIgnore] public int LootSeed=>unchecked(Seed+Generation*9973);
@@ -90,10 +95,16 @@ public class Sector
     public void EquipRivals(Part[] gear)
     {
         if(Id<=0||RivalGear.SequenceEqual(gear))return;
+        var previous=RivalStats;
         RivalGear=gear.ToArray();
         rivalStats=null;
         foreach(var t in Targets)
-            if(t.Rival is {} r){r.Ammo=-1;r.Reload=0;r.Wind=0;r.Follow=0;}
+            if(t.Rival is {} r && t.Outfit==null)
+            {
+                if(r.Ammo>=0)r.Ammo=previous.Family==RivalStats.Family?Math.Min(r.Ammo,RivalStats.Magazine):0;
+                r.Special=Math.Clamp(r.Special,0,Math.Max(0,r.Ammo));
+                r.Reload=0;r.Wind=0;r.Follow=0;
+            }
     }
 
     public List<Bolt> Bolts { get; set; } = [];

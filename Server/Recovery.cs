@@ -80,10 +80,16 @@ public static partial class Salvage
         foreach(var group in returned.GroupBy(i=>i.Owner))
         {
             var owner=w.Players.Values.Single(q=>q.Id==group.Key);
-            foreach(var item in group)Locker.Deposit(owner.Stash,item with {Owner=0});
+            if(w.Rules==null)
+                foreach(var item in group)Locker.Deposit(owner.Stash,item with {Owner=0});
+            else
+            {
+                if(!w.Locker!.Returns.TryGetValue(owner.Id,out var waiting))w.Locker.Returns[owner.Id]=waiting=[];
+                foreach(var item in group)waiting.Add(item.Loose() with {Owner=0,Origin=0});
+            }
             if(owner.Zone==0)owner.BagRevision++;
             w.Report($"{p.Name} доставил вещи в тайник игрока {owner.Name} · {group.Count()}.");
-            w.Notices.Add(new(owner.Id,$"В личном тайнике · возвращено {group.Count()}","ok"));
+            w.Notices.Add(new(owner.Id,$"Доставлено владельцу · вещей {group.Count()}","ok"));
         }
         if(!extract && kept.Any(i=>!i.Brought))
         {
@@ -125,7 +131,8 @@ public static partial class Salvage
                 }
                 if(p.Pouch!=null){lost.Add(p.Pouch);p.Pouch=null;}
             }
-            LeaveBag(w,p,lost);
+            // Count lost rewards in the trip, but do not put them into a transferable cache.
+            LeaveBag(w,p,lost.Where(i=>i.RewardOwner==0).ToList());
         }
         if(p.LastTrip!=null)p.LastTrip=p.LastTrip with {
             Kept=Tally(kept.Where(i=>i.Owner==0)),Personal=Tally(personal),Returned=Tally(returned),

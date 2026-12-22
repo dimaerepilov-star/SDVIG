@@ -32,7 +32,7 @@ namespace Sdvig.Yard
         readonly CancellationTokenSource stop = new CancellationTokenSource();
         readonly ClientWebSocket socket = new ClientWebSocket();
         readonly Task pump;
-        readonly string host, access, directory, expectedWorld;
+        readonly string host, access, directory, expectedWorld, replacement;
         readonly int slot;
         string profile;
         public string World { get; private set; }
@@ -45,8 +45,9 @@ namespace Sdvig.Yard
         public static bool Address(string input, out string host, out string access) =>
             ShiftAddress.Parse(input,out host,out access,out _);
 
-        public YardSocket(string host, string access, string directory, int slot, string expectedWorld=null)
+        public YardSocket(string host, string access, string directory, int slot, string expectedWorld=null, string replacement=null)
         {
+            this.replacement = replacement;
             this.expectedWorld=expectedWorld;
             this.host = host;
             this.access = access;
@@ -115,7 +116,8 @@ namespace Sdvig.Yard
                 socket.Options.SetRequestHeader("Origin",origin);
                 socket.Options.Proxy = null;
                 await socket.ConnectAsync(new Uri("ws://"+host+"/play"),ct);
-                await Write("{\"token\":\""+token+"\",\"access\":\""+access+"\",\"search\":true,\"compact\":true,\"campaign\":"+(MainGame?"true":"false")+"}",ct);
+                var confirmation = replacement==null ? "" : ",\"replaceSession\":\""+replacement+"\"";
+                await Write("{\"token\":\""+token+"\",\"access\":\""+access+"\",\"search\":true,\"compact\":true,\"campaign\":"+(MainGame?"true":"false")+confirmation+"}",ct);
                 stop.CancelAfter(Timeout.Infinite);
                 var read = Receive(ct);
                 var write = Transmit(ct);

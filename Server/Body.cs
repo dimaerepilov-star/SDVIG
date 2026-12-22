@@ -14,13 +14,13 @@ public sealed class Body
     public bool Revived {get;set;}
     public int Hits {get;set;}
     public int Ward {get;set;}
-    public int Loan {get;set;}=100;
+    public int Loan {get;set;}=LoadoutDraft.LoanIntegrity;
     public double Clock {get;set;}
     public double Loss {get;set;}
     public int[]? Report {get;set;}
     public int LastState {get;set;}
 
-    [JsonIgnore] public double Mobility=>Zones[5]==0 || Zones[6]==0?.56:Math.Min(Zones[5],Zones[6])<55?.82:1;
+    [JsonIgnore] public double Mobility=>ActorActions.LegMobility(Zones[5],Zones[6]);
     [JsonIgnore] public bool Hands=>Zones[3]<45 || Zones[4]<45;
     [JsonIgnore] public bool Hurt=>Zones.Any(v=>v<100) || Bleeding!=0;
     [JsonIgnore] public int Fee=>Zones.Sum(v=>100-v)*160;
@@ -31,11 +31,14 @@ public sealed class Body
             Report.Length==7 && Report.All(n=>n>=0 && n<=100));
 
     public static Body Fresh(Player p)=>new(){Zones=Enumerable.Repeat(Math.Clamp(p.Health,1,100),7).ToArray(),
-        State=p.Down?Unconscious:Awake,Clock=p.Down?4:0};
+        State=p.Down?Unconscious:Awake,Clock=p.Down?RecoverySeconds(p.Health,0):0};
+
+    public static double RecoverySeconds(int health,int serious) =>
+        15+Math.Clamp((80-health)*.3+Math.Max(0,serious-2)*2,0,25);
 
     public void Begin()
     {
-        Revived=false;Loan=100;
+        Revived=false;Loan=LoadoutDraft.LoanIntegrity;
         Hits=Serious=Bleeding=State=Ward=0;
         Clock=Loss=0;
     }
@@ -80,7 +83,7 @@ public sealed class Body
     void Collapse(World w,Player p,int state)
     {
         State=state;
-        Clock=state switch {Unconscious=>5.3+Math.Min(3,Serious*.46),Final=>1.35,_=>0};
+        Clock=state switch {Unconscious=>RecoverySeconds(p.Health,Serious),Final=>1.35,_=>0};
         p.Stop();p.DownTime=1;p.Action=null;p.SearchBox=0;p.AutoSearch=false;
         p.Grounded(true);
         if(State>=Fallen){p.Health=0;Bleeding=0;}

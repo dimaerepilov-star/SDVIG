@@ -125,7 +125,8 @@ namespace Sdvig.Yard
             RoomLines(x,y+84,"Подключись к той же сети Radmin VPN или Wi-Fi. Попроси друга скопировать приглашение в меню F2.",Faint);
             Text(x,y+153,PaneWidth,26,"Приглашение",16,Paper);
             var box=new Rect(x,y+188,410,47);
-            bool filled=guestInvite.Contains("#");
+            bool filled=guestInvite.Contains("#") && ShiftAddress.Parse(guestInvite,out _,out var code,out _) &&
+                (code.Length==32 || GUI.GetNameOfFocusedControl()!="invitation");
             if(filled)
             {
                 Fill(box,MutedField);
@@ -144,12 +145,7 @@ namespace Sdvig.Yard
             ProfileFields(x,y+263);
             if(error!=null)RoomLines(x,y+370,error,Warn);
             else if(Playing)RoomLines(x,y+370,"При входе ты покинешь текущую смену. Напарники смогут продолжить игру.",Amber);
-            else if(previousInvite!="" && guestInvite=="")
-            {
-                if(Button(new Rect(x,y+375,PaneWidth,45),"Вставить последнее приглашение"))
-                {guestInvite=previousInvite;clearFocus=true;}
-            }
-            else RoomLines(x,y+370,"На разных ПК можно выбрать одинаковый номер. Чтобы продолжить игру, оставь свой прежний профиль.",Subtle);
+            else if(guestInvite!="" || !DrawInvitationHistory(x,y+375))RoomLines(x,y+370,"На разных ПК можно выбрать одинаковый номер. Чтобы продолжить игру, оставь свой прежний профиль.",Subtle);
             bool enter=Event.current.type==EventType.KeyDown && Event.current.keyCode==KeyCode.Return;
             if(Button(new Rect(x,y+470,PaneWidth,52),"Подключиться",true) || enter)
             {

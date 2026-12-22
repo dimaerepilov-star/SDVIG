@@ -26,6 +26,22 @@ public readonly record struct CarryLoad(int Gear,int Backpack,int Vest,int Pouch
     }
     public static int Weigh(Find item)=>item.Parts is {} parts?Parts(parts):Unit(item.Type)*item.Qty;
 
+    // The basic pack fills the slot for both actors. NPC deliveries are held
+    // separately from the ammunition used by the weapon controller.
+    public static CarryLoad Of(Target actor,Sector scene)
+    {
+        int width=actor.Rival?.Account?.Pack?.Type.PackWidth??(actor.PackSize>0?actor.PackSize:FieldPacks.Basic);
+        int gear=actor.HeldWeapon is {} held?Weigh(held):Parts(actor.Outfit??scene.RivalGear);
+        int grade=Math.Clamp(actor.Grade,1,5);
+        int armor=actor.Cut is >=1 and <=3?Goods.ByKey[$"coat{grade}{actor.Cut}"].Grams:0;
+        if(actor.Hat is 4 or 5)armor+=Goods.ByKey[$"helm{grade}{actor.Hat}"].Grams;
+        int packed=actor.Rival?.Supplies?.Items.Sum(Weigh)??0;
+        if(scene.Patrols!=null)
+            foreach(var team in scene.Patrols)
+                if(team.Errand is {} job && job.Carrier==actor.Id)packed+=job.Bag.Items.Sum(Weigh);
+        return new(gear,Pack(width),armor,0,packed,Capacity(width));
+    }
+
     public static CarryLoad Of(Player p,Backpack? preview=null)
     {
         int backpack=Pack(p.PackWidth);

@@ -24,6 +24,7 @@ internal static partial class LootChecks
                 var path=Path.Combine(folder.FullName,"source"+version+".json");
                 var file=new WorldFile(path);
                 file.Write(old,false);
+                MarkLegacySnapshot(path);
                 var json=JsonNode.Parse(File.ReadAllText(path))!;
                 int unit=version==11?1:100;
                 json["version"]=version;
@@ -46,6 +47,9 @@ internal static partial class LootChecks
                 }
                 json["balance"]=1;json["alloy"]=100;
                 var ambiguous=json.ToJsonString();
+                // Exercise a new legacy import. A migrated slot must ignore external JSON edits.
+                path+=".ambiguous";
+                file=new WorldFile(path);
                 File.WriteAllText(path,ambiguous);
                 try{file.Read();throw new Exception("ambiguous migration accepted");}catch(InvalidDataException){}
                 Expect(File.ReadAllText(path)==ambiguous,"mixed currency overwritten");

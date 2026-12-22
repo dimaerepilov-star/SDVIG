@@ -7,7 +7,7 @@ namespace Sdvig.Yard
     internal enum FloorSound { Concrete, Metal, Earth, Grass }
 
     // One listener per running client. Mix preferences belong to that PC, never to the shared world.
-    internal sealed class YardMix
+    internal sealed partial class YardMix
     {
         internal enum Bus { Master, Steps, Environment, Effects }
         const string Pref="sdvig.audio.";
@@ -40,17 +40,22 @@ namespace Sdvig.Yard
         public void SetMotion(int value)
         {
             CameraMotion=Mathf.Clamp(value,0,100);
-            if(!isolated)PlayerPrefs.SetInt("sdvig.cameraMotion",CameraMotion);
+
         }
 
         public YardMix()
         {
-            isolated=Application.isEditor || Array.Exists(System.Environment.GetCommandLineArgs(),
-                k=>k=="-campaignTest" || k.StartsWith("-yard",StringComparison.Ordinal) && k.EndsWith("Proof",StringComparison.Ordinal));
+            isolated=Application.isEditor || YardCoop.IsAutomatedInput(System.Environment.GetCommandLineArgs());
             foreach(FloorSound floor in Enum.GetValues(typeof(FloorSound)))floors[(int)floor]=Bank(floor.ToString(),8);
             floors[Crawling]=Bank("Crawl",8);
             foreach(MaterialSound kind in Enum.GetValues(typeof(MaterialSound)))objects[(int)kind]=Bank(kind.ToString(),4);
-            if(!isolated)
+            ConfigureProfile();
+            if(ProfilePath!=null && System.IO.File.Exists(ProfilePath))
+            {
+                try { Import(ProfilePath); }
+                catch(Exception) { ProfileError="Профиль повреждён. Импортируйте исправленный файл."; }
+            }
+            else if(!isolated && !Portable && !Redirected)
             {
                 foreach(Bus bus in Enum.GetValues(typeof(Bus)))
                     values[(int)bus]=Mathf.Clamp(PlayerPrefs.GetInt(Pref+bus,100),0,100);
@@ -86,7 +91,7 @@ namespace Sdvig.Yard
             value=Mathf.Clamp(value,0,100);
             if(this[bus]==value)return;
             values[(int)bus]=value;
-            if(!isolated)PlayerPrefs.SetInt(Pref+bus,value);
+
             if(bus==Bus.Master)Listener();
             if(bus==Bus.Environment || bus==Bus.Effects)Apply();
         }
@@ -94,9 +99,9 @@ namespace Sdvig.Yard
         {
             Silent=on;
             Listener();
-            if(!isolated)PlayerPrefs.SetInt(Pref+"mute",on?1:0);
+
         }
-        public void Save(){if(!isolated)PlayerPrefs.Save();}
+
 
         public void Footstep(AudioSource source,FloorSound kind,int index,float gain,bool crawl=false)
         {

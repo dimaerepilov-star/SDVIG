@@ -17,6 +17,7 @@ public static partial class Simulation
             {
                 if(world.Rules==null)world.Duty.Advance(world);
                 Production.Advance(world);
+                SupplyRun.BackgroundTick(world);
             }
         }
         var active = world.Players.Values.Where(p => p.Zone != 0 && world.Online.Contains(p.Id));
@@ -24,16 +25,36 @@ public static partial class Simulation
         foreach (var group in active.GroupBy(p => p.Zone))
         {
             var map = world.Maps[group.Key];
+            map.PatrolTrace=world.PatrolTrace;
             map.Time += Step;
             map.Outing?.Advance(world,map,group);
-            foreach (var p in group) UpdatePlayer(world, map, p);
+            foreach (var p in group)
+            {
+                if (map.SettlementVehicle is { } truck && truck.Driver == p.Id) truck.Step(world, p);
+                else UpdatePlayer(world, map, p);
+            }
             if (world.InYard(map.Id)) continue;
-            if(map.Flights.Count>0)AdvanceFlights(world,map,group);
+            if(map.Flights.Count>0)
+            {
+                int first=world.Beams.Count;
+                AdvanceFlights(world,map,group);
+                for(int i=first;i<world.Beams.Count;i++)
+                {
+                    var beam=world.Beams[i].Beam;
+                    if(beam.Final && group.Any(p=>p.Id==beam.Owner) && !beam.Red)
+                        PatrolMiss(map,new((float)beam.X,(float)beam.Y,(float)beam.Z),
+                            new((float)beam.Tx,(float)beam.Ty,(float)beam.Tz));
+                }
+            }
             if(map.Id>0 && map.Caches!=null)Salvage.SearchStep(world,map,group);
             if(world.Rules!=null && world.Locker!=null && map.Region>0 && map.Patrols!=null && map.Caches!=null)
                 SupplyDrop.Tick(world,map,group);
             if(map.Patrols!=null)Patrol.Tick(world,map,group);
-            foreach (var t in map.Targets) UpdateTarget(world, map, t, group);
+            foreach (var t in map.Targets)
+            {
+                UpdateTarget(world, map, t, group);
+                map.PatrolTrace?.ObserveCover(map,t,group);
+            }
             UpdateBolts(world, map, group);
             foreach(var p in group)FieldActions.Step(world,map,p);
         }
@@ -49,8 +70,8 @@ public static partial class Simulation
         p.Pitch = input.Pitch;
         if(p.Down){p.Tap=false;Locomotion.Tick(p,map,p.X,p.Z);return;}
         double dx = Math.Sin(p.Yaw), dz = -Math.Cos(p.Yaw);
-        double speed = p.Pace * (p.Sprint ? 1.55 : 1) * Step /
-            Math.Max(1, Math.Sqrt(Square(input.Forward) + Square(input.Right)));
+        double throttle=Math.Sqrt(Square(input.Forward)+Square(input.Right));
+        double speed=throttle==0?0:ActorActions.Stride(p.Pace,throttle,p.Sprint)/throttle;
         double x = p.X + (dx * input.Forward - dz * input.Right) * speed;
         double z = p.Z + (dz * input.Forward + dx * input.Right) * speed;
         Locomotion.Tick(p,map,x,z);
@@ -71,28 +92,32 @@ public static partial class Simulation
             world.Notices.Add(new(p.Id, $"Защита отремонтирована. Осталось ремонтов: {p.Repairs}.", "ok"));
         }
         // The server owns the entire reload timer, including when a player reconnects.
-        if (p.Ammo == 0 && p.Reload <= 0 && FieldSupply.CanUse(p)) p.Reload = p.ReloadTime;
+        if (p.Ammo == 0 && p.Reload <= 0 && FieldSupply.CanUse(p)) world.StartReload(p);
         if (p.Reload > 0)
         {
-            p.Reload = Math.Max(0, p.Reload - Step);
-            if (p.Reload == 0) FieldSupply.Refill(p);
+            p.Reload = WeaponCycle.AdvanceReload(p.Reload);
+            if (p.Reload == 0)
+            {
+                FieldSupply.Refill(p);
+                world.RecordWeapon(p,"reloadEnd");
+            }
         }
         // Preserve fractional timing during continuous input. A refill or an idle tick
         // must not give credit for time spent with an already expired timer.
-        p.Cooldown = p.Cooldown<=0 ? 0 : p.Cooldown-Step;
-        if (Math.Abs(p.Cooldown)<1e-9) p.Cooldown=0;
+        p.Cooldown = WeaponCycle.AdvanceCooldown(p.Cooldown);
         // Keep the carried model aimed at the same point before, during and after a shot.
         var eye = new Vector3((float)p.X, (float)(p.Feet+p.EyeHeight), (float)p.Z);
         float yaw = (float)p.Yaw, pitch = (float)p.Pitch;
         var forward = new Vector3(MathF.Sin(yaw)*MathF.Cos(pitch), MathF.Sin(pitch), -MathF.Cos(yaw)*MathF.Cos(pitch));
         var focus = Trace(map,eye,forward).End;
         p.AimDepth = Vector3.Dot(focus-eye,forward);
-        if (p.Action==null && (p.Tap || input.Fire && p.Display[0].Kind!="rubezh") && p.Cooldown <= 0 && p.Reload <= 0 && p.Ammo > 0)
+        if (!p.CarryingPartner && p.Action==null && WeaponCycle.Fire(p.Stats,p.Display[0].Kind=="rubezh",p.Tap,input.Fire,p.Cooldown,p.Reload,p.Ammo) is double next)
         {
-            p.Cooldown = p.Stats.Delay / 1000d + (p.Tap ? 0 : p.Cooldown);
+            p.Cooldown = next;
             p.Energy -= Cost;
             Volley(world, map, p, eye, forward, focus);
-            if (p.Ammo == 0 && FieldSupply.CanUse(p)) p.Reload = p.ReloadTime;
+            world.RecordWeapon(p,"shot");
+            if (p.Ammo == 0 && FieldSupply.CanUse(p)) world.StartReload(p);
         }
         else if (p.Cooldown < 0) p.Cooldown = 0;
         p.Tap = false;
@@ -130,7 +155,7 @@ public static partial class Simulation
         var origin=eye+delta;
         if(world.Rules!=null)
         {
-            var groupShot=new Flight(null,stats,t.Grade>=4 && t.Chief!=null,map.Time);
+            var groupShot=new Flight(null,stats,pose.Special>0,map.Time);
             for(int i=0;i<stats.Rays;i++)
             {
                 var point=eye+GameRay(forward,right,stats.Model.Shotgun)*(float)pose.Depth;
@@ -206,6 +231,7 @@ public static partial class Simulation
             var aim = model.Shotgun ? Trace(map,eye,direction).End : focus;
             if (Vector3.Dot(aim-origin,direction) > 0) direction = Vector3.Normalize(aim-origin);
             var (end,hit) = Trace(map,origin,direction);
+            PatrolMiss(map,origin,end,hit);
             p.Shots++;
             world.Beams.Add((p.Zone, new(p.Id, origin.X, origin.Y, origin.Z, end.X, end.Y, end.Z, hit != null)));
             if (hit == null) continue;

@@ -32,8 +32,9 @@ namespace Sdvig.Yard
             return false;
         }
 
-        internal bool HearVoice(Target speaker,Actor listener,int[] open,bool muted)
+        internal bool HearVoice(Target speaker,Actor listener,int[] open,bool muted,out bool played)
         {
+            played=false;
             var ears=listener.Pos+Vector3.up*(listener.stance==2?.44f:listener.stance==1?1.13f:1.55f);
             var mouth=speaker.Pos;
             if(speaker.rival.mode is "cover" or "rest" or "flinch")mouth.y-=.42f;
@@ -57,6 +58,7 @@ namespace Sdvig.Yard
             voice.volume=.83f*walk.Mix.Effects;
             voice.pitch=.93f+.035f*(speaker.id%4);
             voice.Play();
+            played=true;
             return true;
         }
     }

@@ -189,7 +189,7 @@ public static class OutingChecks
 
     public static void Rivals()
     {
-        foreach(string key in new[]{"ks-m","ks-k","ks-d"})
+        foreach(string key in new[]{"ks-m","ks-k","ks-d","rubezh"})
         {
             var w=World.New();var a=w.Connect("a");var b=w.Connect("b");
             var m=w.Maps[2];
@@ -212,20 +212,52 @@ public static class OutingChecks
             var shield=a.Shield;
             Ticks(w,11);
             Check(r.Shots==1&&r.Ammo==a.Stats.Magazine-1&&r.Follow>0&&a.Shield<shield&&m.Bolts.Count==0,"Missed initial volley "+key);
-            r.Ammo=1;r.Follow=0;t.Timer=0;
-            a.Shield=shield;
-            Ticks(w,14);a.X+=2;
-            Ticks(w,14);
-            Check(a.Shield==shield&&r.Shots==2&&r.Ammo==0&&r.Reload>0,"Could not evade signalled shot");
-            Ticks(w,(int)Math.Ceiling(m.RivalStats.ReloadTime*30)+1);
-            Check(r.Ammo==a.Stats.Magazine&&r.Reload==0&&r.Shots==2,"Reload failed");
+            // Give both controllers the same partial magazine and trigger from this tick.
+            r.Ammo=2;r.Cooldown=0;
+            string family=a.Stats.Family.Length==0?"ammo":a.Stats.Family;
+            b.Gear=a.Gear.ToArray();
+            b.Stats=a.Stats with {Family=family};
+            b.Body=new Body();b.Grid=new Backpack();
+            b.Grid.Items.Add(new Find(987,family,3));
+            r.Supplies!.Items.Clear();
+            r.Supplies.Items.Add(new Find(988,family,3));
+            b.Energy=2*Simulation.Cost;b.Cooldown=0;
+            int initial=r.Shots;
+            bool single=key=="rubezh";
+            for(int tick=0;tick<240;tick++)
+            {
+                a.Shield=a.MaxShield;b.Idle=0;
+                b.Keys=b.Keys with {Fire=true,Yaw=Math.PI};
+                b.Tap=single;
+                Ticks(w,1);
+                Check(b.Ammo==r.Ammo && b.Reload==r.Reload && b.Grid.Total(family)==r.Supplies.Total(family),
+                    "Weapon cycle diverged "+key+" tick "+tick);
+            }
+            Check(r.Shots==initial+5 && b.Ammo==0 && b.Grid.Total(family)==0,"Exhausted magazine and reserve");
+            b.Stop();b.Arriving=true;
+            var changed=m.RivalGear.ToArray();
+            changed[8]=Armory.Starter()[8];
+            m.EquipRivals(changed);
+            r.Supplies.Items.Add(new Find(989,family,2));
+            r.Supplies.Secured=989;
+            for(int tick=0;tick<120;tick++)
+            {
+                Ticks(w,1);
+                Check(r.Ammo==0 && r.Reload==0 && r.Shots==initial+5,"Empty NPC rearmed from protected stock or equipment change");
+            }
+            r.Supplies.Secured=0;
+            for(int tick=0;tick<180;tick++){a.Shield=a.MaxShield;Ticks(w,1);}
+            Check(r.Ammo==0 && r.Reload==0 && r.Shots==initial+7 && r.Supplies.Total(family)==0,
+                "Partial resupply did not yield exactly two more shots");
+            int finalShots=r.Shots;
+            a.Stop();
             a.Arriving=true;
-            Ticks(w,1);
-            Check(r.Mode=="search"&&r.Focus==0,"No search after lost contact");
+            Ticks(w,10);
+            Check(r.Focus==0,"No search after lost contact");
             Ticks(w,175);
             Check(r.Mode=="patrol"&&r.Speed>=0,"No home patrol");
             t.Hp=0;Ticks(w,48);
-            Check(r.Mode=="out"&&r.Retired==1.5&&r.Shots==2,"Retired opponent fired");
+            Check(r.Mode=="out"&&r.Retired==1.5&&r.Shots==finalShots,"Retired opponent fired");
         }
     }
 

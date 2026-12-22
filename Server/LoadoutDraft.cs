@@ -4,6 +4,7 @@ namespace Sdvig;
 // instances may be equipped outside the range, with one non-transferable fallback.
 public static class LoadoutDraft
 {
+    public const int LoanIntegrity=35;
     static readonly Part Loan=new(0,"shift",0,0,0,0);
     public static Part[] Free()=>[Loan];
     public static bool Issued(Part[]? parts)=>parts is {Length:1} && parts[0]==Loan;

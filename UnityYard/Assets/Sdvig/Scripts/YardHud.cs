@@ -18,6 +18,11 @@ namespace Sdvig.Yard
 
         void OnGUI()
         {
+            if(isolatedCampaignProof)
+            {
+                DrawIsolatedPatrolCaption();
+                return;
+            }
             if(!proofSurface || Event.current.type!=EventType.Repaint){DrawGameUI();return;}
             Debug.Log("[Campaign] offscreen GUI repaint");
             var before=RenderTexture.active;
@@ -29,6 +34,13 @@ namespace Sdvig.Yard
                 DrawGameUI();
             }
             finally {GL.PopMatrix();RenderTexture.active=before;}
+        }
+
+        void DrawIsolatedPatrolCaption()
+        {
+            if(proofCaptionNpc<=0 || Event.current.type!=EventType.Repaint)return;
+            if(game.PaintPatrolProofCaption(proofCaptionNpc,proofCaptionSequence))
+                proofCaptionPaintFrame=Time.frameCount;
         }
 
         void DrawGameUI()
@@ -49,7 +61,8 @@ namespace Sdvig.Yard
             width=Screen.width/ui;
             height=Screen.height/ui;
             GUI.matrix=Matrix4x4.Scale(new Vector3(ui,ui,1f));
-            if(front)DrawTitle();
+            if(pendingReplacement!=null)DrawReplacement();
+            else if(front)DrawTitle();
             else if (dispatch && walk.Job!=null) DispatchPanel();
             else if (!Active) SoloShift();
             else if (menu)

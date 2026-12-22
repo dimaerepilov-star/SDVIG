@@ -10,6 +10,9 @@ Play/
 __pycache__/
 *.pyc
 /Beta-Preview.html
+/UnityYard/LocalAudio/
+/UnityYard/Assets/SdvigLabGenerated/
+/UnityYard/Assets/SdvigLabGenerated.meta
 .env
 .env.*
 *.pfx

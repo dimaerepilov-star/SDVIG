@@ -2,7 +2,9 @@ namespace Sdvig;
 
 public record Command(string Type, int Id = 0, int Rev = 0, string Text = "", Part[]? Parts = null, Controls? Input = null,
     bool Take = false, Part? Pointer = null, bool Modern = false, int Line = 0, int Tile = -1, int Gate = 0, Transfer? Stock = null,
-    string? Network = null);
+    string? Network = null, string? OperationId = null);
+
+public sealed record OperationReceipt(string Request,int PlayerId,string Action,long Wallet,long Delta,int Revision,int ItemId);
 
 public static class Commands
 {
@@ -12,9 +14,13 @@ public static class Commands
     public static string? Apply(World w, Player p, Command cmd)
     {
         string text = cmd.Text?.Trim() ?? "";
+        // Session persists a successful campaign command before returning its receipt.
+        if(cmd.Type=="saveWorld")
+            return w.Rules!=null && (p.Zone==0 || p.Zone==Yard17.HomeId) ? null : "Сохранить мир можно только на базе.";
         if(cmd.Type=="duty")return w.Duty.Deliver(w,p,cmd);
+        if(cmd.Type=="claimDistrictReward")return DistrictJobs.ClaimReward(w,p,cmd.Id,text);
         if(cmd.Type is "jump" or "crouch" or "prone")return Locomotion.Request(w,p,cmd);
-        if(cmd.Type is "travel" or "driver")return Routes.Book(w,p,cmd);
+        if(cmd.Type is "travel" or "driver" or "garageFund" or "garageCancel" or "garageFinish")return Routes.Book(w,p,cmd);
         if (w.InYard(p.Zone) && cmd.Type != "rename") return Yard17.Apply(w,p,cmd);
         if (cmd.Type=="home" && w.Home!=null && p.Zone==0)
         {
@@ -53,7 +59,7 @@ public static class Commands
             if (p.Reload <= 0 && p.Ammo < p.MaxAmmo)
             {
                 if(!FieldSupply.CanUse(p))return "Нет подходящего запаса в рюкзаке.";
-                p.Reload = p.ReloadTime;
+                w.StartReload(p);
             }
             return null;
         }
@@ -69,6 +75,9 @@ public static class Commands
             return "Напарник уже изменил общую сборку. Повторите действие.";
         switch (cmd.Type)
         {
+            case "expandStash":
+            case "expandWarehouse":
+            case "claimReturn":return BaseStorage.Apply(w,p,cmd);
             case "errand":return Career.Errand(w,p,cmd);
             case "orders":return ShiftOrders.Change(w,p,cmd);
             case "rename":

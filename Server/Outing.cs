@@ -85,7 +85,7 @@ public class Outing
 public record FieldPrompt(string Verb,int Id,string Label);
 public record TripResult(int Sector,string Goal,string Outcome,string Exit,int Cargo,int Bonus,int Saved,int Lost,
     int Parcel,string Sample,int Rescues,int Seconds,bool Complete,Ingredient[]? Kept=null,Ingredient[]? LostItems=null,bool LostParcel=false,
-    Ingredient[]? Personal=null,Ingredient[]? Returned=null,bool ScrapInStorage=false)
+    Ingredient[]? Personal=null,Ingredient[]? Returned=null,bool ScrapInStorage=false,int Contracts=0,long ContractPay=0)
 {
     // Keep the historical report's unit counts. The parcel is paid separately.
     public long ScrapPayment => ScrapInStorage ? 0 : Rubles.Scrap(Cargo + Bonus + Saved);
