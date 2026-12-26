@@ -49,7 +49,10 @@ public static partial class Salvage
                 world.Locker?.Orders.Record(world,"search",1,p.Name);
                 foreach(var who in players)
                     if(Inspecting(who))
-                        Career.Record(world,who,"search",shared:false);
+                        {
+                            world.Locker?.Early.Inspect(who,map,bin);
+                            Career.Record(world,who,"search",shared:false);
+                        }
             }
         }
     }

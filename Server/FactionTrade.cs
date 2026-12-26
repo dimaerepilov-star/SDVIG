@@ -41,7 +41,12 @@ public static partial class Factions
         int demand=6-StockPressure(shop,locker);
         score=Math.Clamp(score,-100,100);
         int reputation=1000-score*(score<0?3:2);
-        return checked((int)(((long)basePrice*demand*reputation+3000)/6000));
+        return AdjustedPrice(basePrice,demand,reputation);
+    }
+    public static int AdjustedPrice(int basePrice,int demandSixths,int reputationThousandths)
+    {
+        long demand=Math.Clamp(demandSixths,3,9);
+        return checked((int)(((long)basePrice*demand*reputationThousandths+3000)/6000));
     }
     public static bool Available(Lot lot,Standing seat)=>seat.Score>=-60 &&
         (lot.Rank==0 || seat.Score>=lot.Rank && seat.Stage>=lot.Rank/20) &&
@@ -61,7 +66,7 @@ public static partial class Factions
     internal static bool SaleGood(Find item)=>Buyer(item.Type)>=0 && !item.Issued && !item.Brought &&
         item.Owner==0 && Goods.Worth(item)>0;
 
-    public static object? Board(Player p,Locker? locker=null,PatrolOutfitter? supplier=null)
+    public static object? Board(Player p,Locker? locker=null,PatrolOutfitter? supplier=null,World? world=null)
     {
         if(p.Relations is not {} book || p.Zone!=0)return null;
         supplier??=locker?.PendingSupplier;
@@ -77,9 +82,15 @@ public static partial class Factions
                 return new { u.Name,u.Title,u.Interest,s.Score,s.Stage,s.Active,s.Done,
                     ties=locker==null?null:Enumerable.Range(0,All.Length).Select(i=>locker.Trade.Relation(shop,i)).ToArray(),
                     paperGain=preview.Gain,paperLoss=preview.Loss,paperChange=preview.Change,paperReward=PaperReward,
-                    demand,level=Level(s.Score),Label=job.Label+(StashCases.Reward(shop,s.Stage) is {} prize?" Награда: "+prize.Shell.Name:""),job.Target,reward=Reward(s),
+                    demand,budget=locker?.Early.Budget(shop),level=Level(s.Score),Label=job.Label+(StashCases.Reward(shop,s.Stage) is {} prize?" Награда: "+prize.Shell.Name:""),job.Target,reward=Reward(s),
                     offers=Catalog.Where(l=>l.Shop==shop).Select(l=>(object)new {l.Key,l.Code,l.Qty,l.Rank,
                         Quality=PatrolOutfitter.Shared(l)?supplier?.Inventory(l).FirstOrDefault(i=>i.Key==l.Key)?.Integrity??l.Quality:l.Quality,
+                        stock=PatrolOutfitter.Shared(l)?supplier?.Inventory(l).Count(i=>i.Key==l.Key)??1:-1,limit=Left(l,book),
+                        orderable=Remaining(l)<=0 && Available(l,s) && EarlyBase.OrderReason(l,world)=="" &&
+                            locker?.Early.Orders.Any(o=>o.Owner==p.Id && o.Key==l.Key && o.Status!=EarlyBase.Closed)!=true,
+                        orderSource=EarlyBase.SupplyName(EarlyBase.SupplyRoute(l)),
+                        orderReason=locker?.Early.Orders.Any(o=>o.Owner==p.Id && o.Key==l.Key && o.Status!=EarlyBase.Closed)==true
+                            ?"Заказ уже оформлен.":EarlyBase.OrderReason(l,world),
                         needs=l.Legacy?.Needs,price=Price(l,s.Score,locker),left=Remaining(l),open=Available(l,s)})
                         .Concat(book.Reserved.Where(c=>c.Shop==shop).Select(c=>c.Offer(s.Score,locker))),
                     bids=p.Stash.Where(i=>Buyer(i.Type)==shop && SaleGood(i)).Select(i=>{
@@ -166,6 +177,7 @@ public static partial class Factions
                 p.Wallet-=a.Quantity;
                 w.Notices.Add(new(p.Id,"В тайнике · "+item.Type.Name+"   /   −"+Rubles.Format(a.Quantity),"ok"));
             }
+            w.Locker.Early.Funds[shop]=w.Locker.Early.Budget(shop)+a.Quantity;
             book.Bought[lot.Code]=count+1;
             if(lot.Basic)book.BaseUsed[lot.Code]=book.BaseUsed.GetValueOrDefault(lot.Code)+1;
         }
@@ -178,6 +190,8 @@ public static partial class Factions
             int price=item.Purchase is {} receipt
                 ? (int)Math.Max(1,((long)receipt.BasePrice*item.Qty+receipt.Quantity/2)/receipt.Quantity)
                 : w.Locker.Trade.RegionalPrice(item,region);
+            if(w.Locker.Early.Budget(shop)<a.Quantity)return "Недостаточно денег у торговца.";
+            w.Locker.Early.Funds[shop]=w.Locker.Early.Budget(shop)-a.Quantity;
             var stock=new Consignment(shop,region,item.Loose(),price){PlayerSupply=true};
             seat.Demand=Math.Min(3,seat.Demand+item.Qty);
             p.Stash.Remove(item);

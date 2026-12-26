@@ -4,7 +4,7 @@ public sealed partial class UI05Storage
 {
     public record IssueInfo(int Id,string Source,string Date,bool Shared);
     public record Area(int Col,int Row,int Width,int Height,string Category,string Name,int Priority);
-    public record Output(int Owner,string Key,int Qty,bool Shared);
+    public record Output(int Owner,string Key,int Qty,bool Shared){public int? Quality {get;init;}}
     public Dictionary<int,int> Rights {get;set;}=[];
     public Dictionary<int,int> Reserved {get;set;}=[];
     public Dictionary<int,List<Area>> Areas {get;set;}=[];

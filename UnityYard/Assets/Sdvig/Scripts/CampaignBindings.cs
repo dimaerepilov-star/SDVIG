@@ -76,7 +76,7 @@ namespace Sdvig.Yard
         internal string FocusedEntry {get;private set;}
         YardControls Bindings=>host.bindings;
         string KeyLabel(KeyCode key,string context="field")=>Bindings.Hint(key,context);
-        internal string BindingContext=>ChatTyping06?"chat":Loading || AtlasTyping || StorageTyping05 || window==Window.Group && FocusedEntry=="offer05" || typingTitle || window==Window.Profile || window==Window.Plans || collection?"blocked":
+        internal string BindingContext=>ChatTyping06?"chat":Loading || Typing07 || AtlasTyping || StorageTyping05 || window==Window.Group && FocusedEntry=="offer05" || typingTitle || window==Window.Profile || window==Window.Plans || collection?"blocked":
             window switch
             {
                 Window.None=>InField?"field":page==Page.Rack?"rack":page==Page.Bag?"bench":"base",

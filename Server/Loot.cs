@@ -26,10 +26,11 @@ public record Find(int Id,string Key,int Qty=1,int Col=0,int Row=0,bool Turned=f
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Feed {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Platform {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public PurchaseReceipt? Purchase {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public int? CraftQuality {get;init;}
     public Find Loose()=>this with {Col=0,Row=0,Turned=false,Brought=false,FieldFind=false};
     internal bool StacksWith(Find other)=>Key==other.Key && Type.Cap>1 && Owner==other.Owner &&
         Origin==other.Origin && Brought==other.Brought && Issued==other.Issued && Ceiling==other.Ceiling && Integrity==other.Integrity &&
-        Purchase==other.Purchase && RewardOwner==other.RewardOwner;
+        CraftQuality==other.CraftQuality && Purchase==other.Purchase && RewardOwner==other.RewardOwner;
 }
 
 public static class Goods
@@ -74,7 +75,8 @@ public static class Goods
         if(item.Owner!=0 || item.Issued || item.RewardOwner!=0 || item.Contents is {Count:>0})return 0;
         if(item.Parts is {Length:>0} parts)
             return parts.Sum(part=>ByKey[part.Kind].Value)*item.Integrity/100;
-        return Rubles.Sale(item.Key,item.Type.Value,item.Qty)*item.Integrity/100;
+        long value=(long)Rubles.Sale(item.Key,item.Type.Value,item.Qty)*item.Integrity;
+        return (int)(value*(200+(item.CraftQuality??50))/25000);
     }
 
     public static int LocalBuyback(Find item,int? quote=null)
@@ -239,6 +241,7 @@ public sealed class Locker
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public PatrolOutfitter? PendingSupplier {get;set;}
+    public EarlyBase Early {get;set;}=new();
     public UI05Storage Data05 {get;set;}=new();
     public Dictionary<int,int> StashLevels {get;set;}=[];
     public Dictionary<int,List<Find>> Returns {get;set;}=[];

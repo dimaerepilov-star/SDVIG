@@ -420,7 +420,8 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                         // a fresh state packet even when the common world revision did not change.
                         bool privateBaseStockChanged=world.Rules!=null && p.Native && p.Zone==0 &&
                             c.Stock is {} previousStock && previousStock.zone==0 && previousStock.bag!=p.BagRevision;
-                        if (world.Changed || privateBaseStockChanged) c.Send(Messages.State(world, p));
+                        bool refreshBaseClock=world.Rules!=null && p.Zone==0 && ticks%ShiftCycle.Frequency==0;
+                        if (world.Changed || privateBaseStockChanged || refreshBaseClock) c.Send(Messages.State(world, p));
                         else foreach (int id in world.LineUpdates)
                             if (p.Accepted.Contains(id) && (p.Zone == id || world.Rules==null && p.Zone==0))
                                 c.Send(Messages.LinesChanged(world.Maps[id], p));
@@ -489,12 +490,18 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
         var p=client.Who;
         if(world.Rules==null || cmd.Type is "input" or "jump" or "prone" or "crouch" or "reload" or "search")
             return Commands.Apply(world,p,cmd);
+        if(cmd is {Type:"loot",Text:"obtain" or "supply"} && !EarlyBase.Near(world,p,HubStop.Vendor))
+            return "Подойдите к снабженцу.";
+        if(cmd is {Type:"loot",Text:"make"} && !EarlyBase.Near(world,p,HubStop.Workshop))
+            return "Подойдите к верстаку.";
         if(cmd.OperationId is {Length:0 or >96})return "Некорректный номер операции.";
 
         // Older inventory clients already send a persistent bag revision with every request.
         string? key=null;
         string digest="";
-        if(cmd.Type=="loot" || cmd.OperationId!=null)
+        // UI-07 previews and refreshed estimates must never consume the idempotency key.
+        // Confirmations have a persistent, per-life receipt in EarlyBase.Completed.
+        if(cmd is not {Type:"loot",Text:"early"} && (cmd.Type=="loot" || cmd.OperationId!=null))
         {
             digest=Convert.ToHexString(SHA256.HashData(Messages.Pack(cmd)));
             string actor=p.Generation==1?$"{p.Id}":$"{p.Id}:life:{p.Generation}";

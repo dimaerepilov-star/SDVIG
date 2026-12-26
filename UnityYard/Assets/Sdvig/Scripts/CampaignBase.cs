@@ -32,6 +32,8 @@ namespace Sdvig.Yard
         }
         void Navigation()
         {
+            if(page==Page.Base && state.manual && state.early?.projects!=null && tab07 is not ("factions" or "facilities"))
+            {Navigation07();return;}
             Fill(-left,-top,1440+left*2,76+top,Dark);
             for(int i=0;i<3;i++)Line(new Vector2(28+i*13,50),new Vector2(45+i*13,25),6,Amber);
             Text(84,0,150,74,"СДВИГ",27,Paper);
@@ -249,8 +251,12 @@ namespace Sdvig.Yard
                 Para(918,y+46,440,57,a.effect,16);
             }
         }
+        bool FacilityNotice08=>!InField && page==Page.Base && state?.manual==true &&
+            tab07=="facilities" && depot==Depot.Overview && window==Window.None && HasNotice;
+
         void Headquarters()
         {
+            if(state.manual && state.early?.projects!=null && tab07 is not ("factions" or "facilities")){Desk07();return;}
             Text(52,98,182,56,"База смены",30,Paper);
             if(Tab(251,99,135,56,"Обзор",depot==Depot.Overview))OpenSupply(Depot.Overview);
             if(state.manual)
@@ -259,7 +265,8 @@ namespace Sdvig.Yard
             }
             else if(Tab(390,99,145,56,"Задания",depot==Depot.Orders))OpenSupply(Depot.Orders);
             if(Tab(539,99,211,56,"Производство",depot==Depot.Craft))OpenSupply(Depot.Craft);
-            if(Tab(754,99,246,56,"Улучшения   "+(state.projects?.Length??0)+" / "+catalog.recipes.Count(r=>r.project),depot==Depot.Projects))OpenSupply(Depot.Projects);
+            string improvements=PowerAvailable08?"Проекты базы":"Улучшения   "+(state.projects?.Length??0)+" / "+catalog.recipes.Count(r=>r.project);
+            if(Tab(754,99,246,56,improvements,depot==Depot.Projects))OpenSupply(Depot.Projects);
             if(Tab(1004,99,141,56,"Торговцы",depot==Depot.Trade))OpenSupply(Depot.Trade);
             if(Press(1199,105,189,43,Bindings.Hint("pack")+"    Склад",false,true,16))Open(Window.Pack);
             if(depot!=Depot.Overview)
@@ -275,9 +282,11 @@ namespace Sdvig.Yard
                 else MakeDesk();
                 return;
             }
-            Text(54,181,622,42,"Мастерская   /   уровень "+state.baseLevel,24,Amber);
+            Text(54,181,374,42,"Мастерская   /   уровень "+state.baseLevel,24,Amber);
+            if(state.manual && state.early?.projects!=null && PowerAvailable08 && Press(430,181,174,42,"Электрощит",false,true,16))Open07("power");
             for(int i=0;i<5;i++)Fill(54+i*112,249,103,12,i<state.baseLevel?Amber:Rule);
-            Para(54,290,553,89,state.manual?"В мастерской можно обслужить бронежилет или шлем из тайника. Каждый уровень мастерской снижает стоимость обслуживания.":"Каждый уровень добавляет 4 единицы к ремонту брони у всей смены. Ремнабор срабатывает после пяти секунд без попаданий.",18,Paper);
+            if(FacilityNotice08)Para(54,290,553,89,message,16,messageColor);
+            else Para(54,290,553,89,state.manual?"В мастерской можно обслужить бронежилет или шлем из тайника. Каждый уровень мастерской снижает стоимость обслуживания.":"Каждый уровень добавляет 4 единицы к ремонту брони у всей смены. Ремнабор срабатывает после пяти секунд без попаданий.",18,Paper);
             if(state.manual)PairText(54,399,550,"Скидка на обслуживание",4*state.baseLevel+"%");
             else PairText(54,399,550,"Ремонт за один набор",(state.me.kit.repair+4*state.baseLevel).ToString());
             PairText(54,439,550,"Касса базы",Rubles.Format(state.balance),Amber);

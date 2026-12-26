@@ -11,7 +11,7 @@ public record Offer(string Key,int Qty,int Price,int Trader,int Limit,int Trust=
     public int Price {get;init;}=checked(Price*Rubles.Unit);
     public string Code=>Needs==null?Key:"swap-"+Key;
 }
-public record Batch(string Key,int Qty,long Due);
+public record Batch(string Key,int Qty,long Due){public int? Quality {get;init;}}
 public record SupplyList(string Key,string Name,Ingredient[] Needs,int MissingCost);
 
 // Prices and quantities always come from this catalogue, never from a client.
@@ -122,11 +122,17 @@ public static class Production
     {
         if(Recipes.Concat(Clinic.Available(w)).FirstOrDefault(x=>x.Key==key) is not {} spec)return "Неизвестный заказ.";
         var shelf=w.Locker!;
+        if(key=="clinic" && w.Rules!=null)return "Завершите строительство у медпункта.";
         if(key=="clinic" && (shelf.Clinic.Paid!=0 || shelf.Clinic.Materials.Count!=0))return "Завершите начатый проект медпункта.";
         if(w.Rules!=null && !UI05Storage.Allowed(shelf,p,4))return "Нет права производства.";
         if(shelf.Projects.Contains(key))return "Улучшение уже действует.";
         if(count<1 || count>30 || spec.Project && count!=1)return "Проверь размер партии.";
+        if(w.Rules!=null && !spec.Project && shelf.Early.Durability.GetValueOrDefault(p.Id,100)<count*EarlyBase.Wear(key))
+            return "Не хватает прочности инструмента.";
+        if(w.Rules!=null && spec.Needs.Any(n=>shelf.Items.Any(i=>i.Key==n.Key && (UI05Storage.Locked(shelf,i) || p.Pinned.Contains(i.Id)))))
+            return "Выберите свободные материалы в карточке партии.";
         if(!spec.Project && p.Making!=null)return "На верстаке уже идёт изготовление.";
+        if(!spec.Project && w.Rules!=null && !shelf.Early.Power.Workshop)return "Включите питание мастерской.";
         if(w.Balance<spec.Cost)return $"В кассе не хватает {Rubles.Format(spec.Cost-w.Balance)}";
         foreach(var need in spec.Needs)
         {
@@ -160,6 +166,7 @@ public static class Production
         }
         else
         {
+            if(w.Rules!=null)shelf.Early.Durability[p.Id]=shelf.Early.Durability.GetValueOrDefault(p.Id,100)-count*EarlyBase.Wear(key);
             p.Making=new Batch(key,count,w.ShiftTicks+spec.Seconds*ShiftCycle.Frequency);
             w.Notices.Add(new(p.Id,$"Изготовление · {spec.Name} ×{count}   /   {spec.Seconds} с","ok"));
         }
@@ -179,7 +186,7 @@ public static class Production
         // Time belongs to the world, so the owner can walk away or disconnect.
         foreach(var p in w.Players.Values)
         {
-            if(p.Making is not {} batch || batch.Due>w.ShiftTicks)continue;
+            if(p.Making is not {} batch || w.Rules!=null && !w.Locker!.Early.Power.Workshop || batch.Due>w.ShiftTicks)continue;
             var shelf=w.Locker!;
 
             string name=Goods.ByKey[batch.Key].Name;
@@ -191,7 +198,7 @@ public static class Production
                 var before=target.ToArray();
                 int completed=0;
                 for(;completed<batch.Qty;completed++)
-                    if(!BaseStorage.TryDeposit(shelf,p,new Find(shelf.Next+completed,batch.Key),shared))break;
+                    if(!BaseStorage.TryDeposit(shelf,p,new Find(shelf.Next+completed,batch.Key){CraftQuality=batch.Quality},shared))break;
                 if(completed<batch.Qty)
                 {
                     if(output!=null)shelf.Data05.Outputs[p.Id]=output;
@@ -206,6 +213,7 @@ public static class Production
             }
             else for(int i=0;i<batch.Qty;i++)shelf.Store(shelf.Create(batch.Key));
             p.Making=null;
+            w.Changed=true;w.CommitAfterTick=true;
             Career.Record(w,p,batch.Key,batch.Qty);
             w.Report($"{p.Name} изготовил «{name}» ×{batch.Qty} для смены.");
             w.Notices.Add(new(p.Id,$"На складе  ·  {name} ×{batch.Qty}","ok"));

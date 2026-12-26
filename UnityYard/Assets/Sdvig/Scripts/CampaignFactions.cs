@@ -115,6 +115,7 @@ namespace Sdvig.Yard
                 Para(968,543,386,76,"На общий склад поступит "+def.name+" ×"+lot.qty+". Деньги не списываются.",16);
                 string blocked=side.score<-60?"Торговля закрыта":!lot.open?"Нужна репутация "+lot.rank:
                     lot.left<=0?"Нет в наличии":!enough?"Не хватает вещей на складе":null;
+                blocked=Access07("obtain")??blocked;
                 if(Press(966,633,398,55,blocked??"Обменять",true,blocked==null && !ItemPending))
                     Exchange("obtain",lot.id,slot:merchant,code:lot.code,quantity:0,fromBox:-1);
                 return;
@@ -134,6 +135,7 @@ namespace Sdvig.Yard
                 def.cut>0?"Класс "+def.grade+"   /   "+(def.cut==1?"Лёгкий, быстрее в пути":def.cut==2?"Средний, без штрафа":def.cut==3?"Тяжёлый, движение медленнее":def.cut==4?"Шлем":"Лёгкий шлем"):
                 lot.key=="defib"?"Возврат напарника один раз за вылазку. Занимает четыре ячейки.":"Покупка сразу попадёт в твой личный тайник.";
             Para(968,522,386,88,note,16);
+            reason=Access07(selling?"supply":"obtain")??reason;
             if(Press(966,633,398,55,reason??(selling?"Продать за ":"Купить за ")+Rubles.Format(lot.price),true,reason==null && !ItemPending))
                 Exchange(selling?"supply":"obtain",lot.id,slot:merchant,code:lot.code,quantity:lot.price,fromBox:-1);
         }

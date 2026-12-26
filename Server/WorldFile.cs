@@ -185,6 +185,7 @@ public partial class WorldFile(string path, bool yardMode = false, int yardSeed 
         }
         Yard17.Attach(w,seed);
         if(!ValidBoard(w))throw new InvalidDataException("Не удалось перенести карту.");
+        w.Locker?.Early.RestoreOrders();
         Salvage.CheckWorld(w);
         return w;
     }
@@ -282,6 +283,7 @@ public partial class WorldFile(string path, bool yardMode = false, int yardSeed 
         LoadoutDraft.Restore(w);
         FieldPacks.Restore(w);
         if(w.Version<19 && w.Locker!=null)FieldSupply.RestoreCapacity(w);
+        w.Locker?.Early.RestoreOrders();
         Salvage.CheckWorld(w);
         if(w.Rules!=null)
         {

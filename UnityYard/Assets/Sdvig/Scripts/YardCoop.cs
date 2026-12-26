@@ -34,7 +34,7 @@ namespace Sdvig.Yard
         string pendingReplacement;
         [Serializable] class Person { public bool needsCharacter; public int id, zone, credits, joinedOrder; public long wallet; public string name; }
         [Serializable] class Destination { public Person me; }
-        [Serializable] class State { public string[] projects; public CampaignData.Ticket duty; public Person me; public Person[] team; public FactoryOrder order; public long balance; public bool manual; }
+        [Serializable] class State { public string[] projects; public CampaignData.EarlyProject[] works07; public CampaignData.Ticket duty; public Person me; public Person[] team; public FactoryOrder order; public long balance; public bool manual; }
         [Serializable] class Scene { public int id,seed; public string goal; public float startX, startZ, yaw, pitch; }
         [Serializable] class Player
         {

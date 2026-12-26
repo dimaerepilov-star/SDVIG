@@ -105,18 +105,20 @@ public static class FieldCare
         {
             int before=p.Body!.Zones[a.Area];
             p.Body.Apply(p,a.Area,a.Supply);
-            p.TreatmentHistory.Add(new(a.Area,a.Supply,a.Item,before,p.Body.Zones[a.Area],w.ShiftTicks));
-            if(p.TreatmentHistory.Count>64)p.TreatmentHistory.RemoveAt(0);
+            p.RecordCare(w,a.Area,before,"treat",a.Supply,a.Item);
         }
         else
         {
             var b=q!.Body!;
+            int area=b.Worst();
             if(a.Verb=="revive")b.Wake(w,q,true);
             else
             {
                 b.Bleeding=0;b.Loss=0;b.Clock=Math.Min(b.Clock,.74);
                 w.Notices.Add(new(q.Id,p.Name+" помог тебе.","ok"));
             }
+            q.RecordCare(w,area,b.Zones[area],a.Verb,a.Supply,a.Item);
+            q.SearchVersion++;
             p.Rescues++;m.Contributors.Add(p.Id);
         }
         Career.Record(w,p,"aid");w.Changed=true;
@@ -180,7 +182,11 @@ public static class FieldCare
     internal static void Restore(World w,Player p)
     {
         p.Health=100;
-        Array.Fill(p.Body!.Zones,100);p.Body.Begin();
+        var before=p.Body!.Zones.ToArray();
+        int bleeding=p.Body.Bleeding;
+        Array.Fill(p.Body.Zones,100);p.Body.Begin();
+        for(int i=0;i<7;i++)
+            if(before[i]!=100 || bleeding==i+1)p.RecordCare(w,i,before[i],"restore");
         w.Notices.Add(new(p.Id,"Медпункт · восстановление завершено.","ok"));
         w.Changed=true;
     }

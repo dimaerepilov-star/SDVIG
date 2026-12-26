@@ -36,8 +36,21 @@ namespace Sdvig.Yard
 #pragma warning disable 0649
         [Serializable] sealed class HeroPreview { public int id,generation; public bool jacket,backpack,armored,pouch; public string name; public string[] gear; }
         [Serializable] sealed class Preview { public int group,garageLevel; public string[] projects; public HeroPreview[] heroes; }
+        [Serializable] sealed class SavedPower08 { public string[] connected,tripped; }
+        [Serializable] sealed class SavedBase08 { public SavedPower08 power; }
+        [Serializable] sealed class SavedLocker08 { public SavedBase08 early; }
         [Serializable] sealed class SlotSnapshot
         {
+            public SavedLocker08 locker;
+            public string NetworkLabel
+            {
+                get
+                {
+                    var power=locker?.early?.power;
+                    if(power?.connected==null || power.tripped==null)return "Сеть — нет данных";
+                    return "Под питанием "+power.connected.Length+"   ·   Выбито "+power.tripped.Length;
+                }
+            }
             public string worldId;
             public int version,baseLevel;
             public long shiftTicks;

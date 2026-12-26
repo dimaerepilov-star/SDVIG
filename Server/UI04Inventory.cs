@@ -2,7 +2,15 @@ using System.Text.Json.Serialization;
 
 namespace Sdvig;
 
-public record TreatmentEntry(int Area,string Supply,int Item,int Before,int After,long Tick);
+public record TreatmentEntry(int Area,string Supply,int Item,int Before,int After,long Tick)
+{
+    public int Injury {get;init;}
+    public int[] Related {get;init;}=[];
+    public string Kind {get;init;}="treat";
+    public double Minutes {get;init;}
+    public bool Timed {get;init;}
+    public bool Bleeding {get;init;}
+}
 public record ReservedArea(int Col,int Row,int Width,int Height,string Category)
 {
     internal bool Valid=>Col>=0 && Row>=0 && Width is >=1 and <=6 && Height is >=1 and <=5 &&
@@ -25,6 +33,21 @@ public partial class Player
         ReceivedClothes=true;
     }
     public List<TreatmentEntry> TreatmentHistory {get;set;}=[];
+    public int InjurySequence {get;set;}
+    internal void RecordCare(World w,int area,int before,string kind,string supply="",int item=0)
+    {
+        var body=Body!;
+        int after=body.Zones[area];
+        // A treatment operates on the whole zone. Keep all contributing hits
+        // linked until recovery, without attributing healing to a guessed hit.
+        var last=TreatmentHistory.LastOrDefault(e=>e.Area==area);
+        var related=before<100 && last is {After:<100}?last.Related:Array.Empty<int>();
+        int injury=kind=="strike"?++InjurySequence:related.LastOrDefault();
+        if(kind=="strike")related=[..related.TakeLast(63),injury];
+        TreatmentHistory.Add(new(area,supply,item,before,after,w.ShiftTicks){
+            Kind=kind,Minutes=w.ClockMinutes,Timed=true,Injury=injury,Related=related,Bleeding=body.Bleeding==area+1});
+        if(TreatmentHistory.Count>64)TreatmentHistory.RemoveAt(0);
+    }
     public int[] Quick {get;set;}=new int[8];
     public HashSet<int> Pinned {get;set;}=[];
     public HashSet<string> Studied {get;set;}=[];

@@ -29,12 +29,12 @@ public sealed class SupplyRun
     internal static bool RegionalMaterial(Find item,int region)=>region>0 && item.Origin==region &&
         item.Key is ("wire" or "bolts" or "cloth") && item.Owner==0 && !item.Issued && !item.Brought;
 
-    static SupplyRun? Plan(Sector map,Target carrier,IEnumerable<Player> players,Patrol? home=null,DistrictJob[]? jobs=null)
+    static SupplyRun? Plan(Sector map,Target carrier,IEnumerable<Player> players,Patrol? home=null,DistrictJob[]? jobs=null,EarlyBase? early=null)
     {
         var here=Waypoint.At(carrier);
         var path=new List<Waypoint>();
-        bool Requested(Find item)=>RegionalMaterial(item,map.Region) && jobs!=null &&
-            jobs.Any(j=>j.Region==map.Region && j.Goal==item.Key);
+        bool Requested(Find item)=>RegionalMaterial(item,map.Region) &&
+            (early?.Requested(map.Region,item)==true || jobs?.Any(j=>j.Region==map.Region && j.Goal==item.Key)==true);
         var candidates=map.Caches!.Where(b=>Safe(b,map,players,true) &&
             b.Items.Any(i=>Requested(i) || LocalTrade.TradeGood(i)) && !map.Patrols!.Any(g=>g.Errand?.Box==b.Id))
             .OrderByDescending(b=>b.Items.Any(Requested)).ThenBy(b=>Physics.Distance(here.X,here.Z,b.X,b.Z)).Take(5);
@@ -134,7 +134,7 @@ public sealed class SupplyRun
         if(team==null || team.BusyUntil>m.Time)return;
         var carrier=m.Targets.FirstOrDefault(t=>t.Rival?.Team==team.Id && t.Hp>0 && t.PackSize>0);
         team.Dispatched=true;
-        if(carrier!=null)team.Errand=Plan(m,carrier,players,jobs:w.Jobs);
+        if(carrier!=null)team.Errand=Plan(m,carrier,players,jobs:w.Jobs,early:w.Locker?.Early);
         if(team.Errand!=null)team.Record(m,"planned",carrier!.Id);
         w.Changed=true;
     }
@@ -188,6 +188,7 @@ public sealed class SupplyRun
             team.Record(map,"handoff",t.Id);
             foreach(var item in Bag.Items)
             {
+                if(w.Locker!.Early.Receive(w,map.Region,item))continue;
                 if(RegionalMaterial(item,map.Region))
                 {
                     var caches=map.Caches!;

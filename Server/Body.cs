@@ -70,7 +70,8 @@ public sealed class Body
     public static void Strike(World w,Player p,int power,int zone,bool bleed=false)
     {
         if(p.Body is not {} body || p.Down || p.Zone<=0 || zone is <0 or >6 || power<=0)return;
-        body.Zones[zone]=Math.Max(0,body.Zones[zone]-power*2);
+        int before=body.Zones[zone];
+        body.Zones[zone]=Math.Max(0,before-power*2);
         p.SearchVersion++;
         p.Health=Math.Max(0,p.Health-power);
         body.Ward=zone+1;
@@ -79,6 +80,7 @@ public sealed class Body
         if(zone==0 && body.Zones[0]==0)body.Collapse(w,p,Final);
         else if(p.Health==0)body.Collapse(w,p,body.Revived?Final:Fallen);
         else if(body.Serious>=2 || p.Health<=19)body.Collapse(w,p,Unconscious);
+        p.RecordCare(w,zone,before,"strike");
         w.Changed=true;
     }
     void Collapse(World w,Player p,int state)

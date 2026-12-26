@@ -2,8 +2,8 @@ namespace Sdvig;
 
 public sealed class Garage
 {
-    sealed record Upgrade(int Price,params Ingredient[] Parts);
-    static readonly Upgrade[] Levels=[
+    internal sealed record Upgrade(int Price,params Ingredient[] Parts);
+    internal static readonly Upgrade[] Levels=[
         new(40000,new("bolts",4),new("wire",1),new("fuse",1)),
         new(120000,new("bolts",8),new("wire",3),new("fasteners",2)),
         new(280000,new("bearing",2),new("relayUnit",1),new("fasteners",4))
@@ -25,6 +25,7 @@ public sealed class Garage
     {
         if(w.Rules==null || w.Locker is not {} locker || Level>=3 ||
             cmd.Id!=Level+1 || cmd.Rev!=Revision)return "Проект гаража изменился.";
+        if(locker.Early.Active("garage"))return "Взносы и отмена доступны в карточке проекта.";
         var step=Levels[Level];
         switch(cmd.Type)
         {
@@ -61,12 +62,7 @@ public sealed class Garage
                     }
                 Paid=0;Materials.Clear();
                 break;
-            case "garageFinish":
-                if(Paid!=step.Price || step.Parts.Any(i=>Materials.GetValueOrDefault(i.Key)!=i.Qty))
-                    return "Для завершения нужны все рубли и материалы.";
-                Level++;Paid=0;Materials.Clear();
-                w.Report($"Группа завершила улучшение гаража до уровня {Level}.");
-                break;
+            case "garageFinish":return "Подтвердите строительство у объекта.";
             default:return "Неизвестная операция гаража.";
         }
         Revision++;

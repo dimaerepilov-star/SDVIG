@@ -19,6 +19,7 @@ public static partial class Salvage
             (a.Box==0 && !InventoryVerb(cmd.Text) || cmd.Text is "transfer" or "airOrder" or "clinicFund" or
                 "clinicCancel" or "clinicFinish" or "clinicTreat" or "track" or "make" or "fund"))
             return "Нет доступа к общим запасам и проектам.";
+        if(cmd.Text=="early")return locker.Early.Apply(w,p,a.Code);
         if(InventoryVerb(cmd.Text))return InventoryCommand(w,p,cmd,a);
         string? error;
         if(p.Zone==0)

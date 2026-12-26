@@ -37,7 +37,7 @@ internal static partial class LootChecks
                 save.File.Write(w,false);w=save.File.Read();
                 a=w.Connect("medic");b=w.Connect("patient");shelf=w.Locker!;
             }
-            Ok(w,b,Request("clinicFinish",level));
+            No(w,b,Request("clinicFinish",level));Build07(w,b,"clinic");
             if(level==2)
             {
                 shelf.Store(shelf.Create("cloth",2));shelf.Store(shelf.Create("tape"));

@@ -172,7 +172,7 @@ namespace Sdvig.Yard
                 var p=worlds[0].snapshot.preview;
                 Fill(new Rect(x+403,y+54,488,74),EntryPalette.Panel);
                 Text(x+421,y+59,458,28,"Улучшения базы    "+(p.projects?.Length??0)+"      ·      Гараж    "+p.garageLevel,16,EntryPalette.Accent);
-                Text(x+421,y+89,458,27,"Транспорт и сотрудники    ·    нет данных",15,EntryPalette.Secondary);
+                Text(x+421,y+89,458,27,worlds[0].snapshot.NetworkLabel,15,EntryPalette.Secondary);
             }
             Text(x+16,y+649,190,29,"СБОРКА    "+Application.version,13,EntryPalette.Secondary);
             if(Button(new Rect(x+195,y+646,160,35),"Обратная связь"))titlePage=TitlePage.Feedback;
@@ -254,7 +254,8 @@ namespace Sdvig.Yard
             string clock=s==null?"Часы недоступны":"День "+(s.Clock.Day+1)+"    ·    "+s.Clock.TimeLabel+"    ·    "+s.Clock.Weather;
             Text(x,y+46,502,26,clock+"    ·    Сезон недоступен",15,EntryPalette.Text);
             Text(x,y+78,502,26,(h?.name??"Герой неизвестен")+"    ·    Профиль "+item.profile+"    ·    Уровень недоступен",15,EntryPalette.Text);
-            Text(x,y+110,502,26,item.Mode+"    ·    База "+(s==null?"—":s.baseLevel.ToString()),16,EntryPalette.Text);
+            Text(x,y+110,502,26,item.Mode+"   ·   База "+(s==null?"—":s.baseLevel.ToString())+
+                (full && s!=null?"   ·   "+s.NetworkLabel:""),15,EntryPalette.Text);
             Text(x,y+142,502,26,item.visited==default?"Последний вход неизвестен":"Последний вход    "+item.visited.ToLocalTime().ToString("dd.MM.yyyy   HH:mm"),15,EntryPalette.Secondary);
             Text(x,y+174,502,26,(item.west?"Запад":"Восток")+"    ·    "+(s?.preview==null?"Состав неизвестен":"Группа    "+s.preview.group)+"    ·    Версия "+(s?.version.ToString()??"—"),15,EntryPalette.Secondary);
             Text(x,y+206,502,26,"Сохранено    "+item.saved.ToLocalTime().ToString("dd.MM.yyyy   HH:mm"),15,EntryPalette.Secondary);

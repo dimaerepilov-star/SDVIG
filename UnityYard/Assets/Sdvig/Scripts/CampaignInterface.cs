@@ -133,7 +133,7 @@ namespace Sdvig.Yard
 
         // Legacy grids have fixed cell and hit-box geometry. Enlarge the whole grid to fit
         // larger type, then compensate fonts when the user requested a smaller independent size.
-        void BeginWindow(Window current)
+        void BeginWindow(Window current,bool injectedPage=false)
         {
             var p=Bindings.Current;
             bool linked=current is Window.Pack or Window.Map or Window.Care;
@@ -157,7 +157,14 @@ namespace Sdvig.Yard
             windowOrigin=area.position-Vector2.up*start;
             if(scrollWindow)
             {
-
+                if(injectedPage && Event.current.rawType==EventType.ScrollWheel)
+                {
+                    // The proof supplies a content point. The outer pane tests viewport coordinates
+                    // before BeginGroup applies the scroll translation and the wide-screen inset.
+                    var pointer=area.position+host.proofPosition-(Vector2)Vector2Int.RoundToInt(windowOffset);
+                    Debug.Log($"[UI07] outer wheel area={area} before={Event.current.mousePosition} content={host.proofPosition} viewport={pointer} pixel={pointer*scale} enabled={GUI.enabled}");
+                    Event.current.mousePosition=pointer;
+                }
                 windowOffset=CampaignScroll05.Begin(area,windowOffset,new Rect(0,start,1440,height));
                 // IMGUI snaps the scroll translation to whole logical pixels.
                 windowOrigin-=new Vector2(Mathf.Round(windowOffset.x),Mathf.Round(windowOffset.y));
@@ -223,7 +230,8 @@ namespace Sdvig.Yard
                 bool table=page==Page.Rack || page==Page.Bag;
                 if(!table)Fill(-left,-top,1440+2*left,810+2*top,Ink);
                 bool scalePage=!table && was==Window.None;
-                if(scalePage)BeginWindow(Window.None);
+                if(scalePage)BeginWindow(Window.None,layout!=null && (DeskVisible07 || page==Page.Base && tab07=="facilities"));
+                if(scalePage && layout!=null)Event.current.mousePosition=mouse=host.proofPosition;
                 switch(page)
                 {
                     case Page.Board: Board();break;
@@ -281,7 +289,7 @@ namespace Sdvig.Yard
             }
             if(was==Window.None)CommsHud06();
             if(Event.current.type==EventType.Repaint)FocusedEntry=GUI.GetNameOfFocusedControl()??"";
-            if(was!=Window.Pack && HasNotice)
+            if(was!=Window.Pack && HasNotice && !(was==Window.None && (DeskVisible07 || FacilityNotice08)))
             {
                 if(was==Window.None && InField)HudBanner(204,message,messageColor==Salmon?Critical:EntryPalette.Text);
                 else if(was==Window.None)Banner(713,message,messageColor);

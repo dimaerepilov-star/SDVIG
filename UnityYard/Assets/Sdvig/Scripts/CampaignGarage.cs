@@ -90,7 +90,12 @@ namespace Sdvig.Yard
                 if(GUI.Button(area,GUIContent.none,GUIStyle.none)){garageProject=false;routePick=r.id;Sound("ui");}
             }
             Fill(525,110,877,590,PanelBg);
-            if(garageProject && project!=null){GarageUpgrade(project);return;}
+            if(garageProject && project!=null)
+            {
+                if(state.manual && state.early?.projects!=null){garageProject=false;project07="garage";Open07("projects");}
+                else GarageUpgrade(project);
+                return;
+            }
             Text(561,140,397,32,"НАПРАВЛЕНИЕ    /    "+dest.id.ToString("00"),16,Amber);
             Text(1077,144,281,34,dest.width+" × "+dest.depth+" м",19,Hint,Right);
             Text(560,179,766,61,dest.name,38,Paper);

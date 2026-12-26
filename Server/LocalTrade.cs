@@ -84,6 +84,7 @@ public sealed class LocalTrade
         if(p.Wallet<a.Quantity)return "Недостаточно денег в кошельке.";
         var purchased=lot.Item with {Purchase=new(lot.Region,lot.Price,a.Quantity,lot.Item.Qty)};
         if(!BaseStorage.TryDeposit(w.Locker!,p,purchased,false,preserveId:true))return "В личном схроне недостаточно места.";
+        w.Locker!.Early.Funds[lot.Shop]=w.Locker.Early.Budget(lot.Shop)+a.Quantity;
         book.Reserved.Remove(lot);
         p.Wallet-=a.Quantity;
         w.Notices.Add(new(p.Id,"В тайнике · "+lot.Item.Type.Name+"   /   −"+Rubles.Format(a.Quantity),"ok"));

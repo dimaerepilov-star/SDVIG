@@ -131,14 +131,56 @@ public static class UI06AtlasTests
         Check(c.Progress.Spend("motion"),"trained profile");
         string Assets(Player who)=>JsonSerializer.Serialize(new {who.Wallet,who.Gear,who.Prepared,who.Stash,who.Carriers,
             who.ReceivedClothes,who.Progress,who.Career.Totals,who.Relations!.Seats});
+        Check(Commands.Apply(w,b,new("driver",3))==null,"AC-1706 first personal driver assignment");
+        // A route is known at creation, but the district exists only after a trip.
+        Check(Commands.Apply(w,b,new("travel",1))==null,"AC-1706 open district for report");
+        int zone=b.Zone;
         var original=Assets(c);int nextItem=locker.Next;
         Check(c.Carriers.Count==3 && c.ReceivedClothes && c.Career.Rank(0)==2 && c.Progress.Rank("speed")==1,"issued kit and trained skills before departure");
         var yes=new AtlasRequest(Id:1,Choice:1);
         w.Disconnect(c);w.ShiftTicks+=300000;
         Check(Do(w,a,"vote",yes)==null && Do(w,b,"vote",yes)==null && w.Atlas06.Results.Count==0 && UI06Atlas.Member(c),"absence has no timeout");
         Check(Do(w,a,"exclude",new(Peer:c.Id))==null && UI06Atlas.Member(c) && Do(w,b,"exclude",new(Peer:c.Id))==null && !UI06Atlas.Member(c),"unanimous exclusion");
-        Check(Do(w,b,"vote",yes with {Choice=2})==null && w.Atlas06.Results.Count==0 && Do(w,b,"note",new(Text:"не блокирует игру"))==null &&
-            Do(w,b,"vote",yes)==null && Do(w,b,"vote",yes)==null && a.Atlas06.Entries.Count(e=>e.Kind=="history")==1,"dissent, other activities, change and replay");
+        Check(Do(w,b,"vote",yes with {Choice=2})==null && w.Atlas06.Results.Count==0 &&
+            Do(w,b,"vote",yes with {Choice=0})==null,"dissent and withdrawal");
+        const string privateA="Сверить опись с дирекцией",privateB="Спросить Вольных об архиве",meeting="Встреча у проходной";
+        Check(Commands.Apply(w,a,new("driver",2))==null &&
+            a.DriverJob==2 && b.DriverJob==3,"AC-1706 different personal driver assignments");
+        Check(Do(w,a,"ask",new(Zone:zone))==null,"AC-1706 duty officer report at base");
+        Check(Do(w,a,"note",new(Text:privateA))==null && Do(w,b,"note",new(Text:privateB))==null,"AC-1706 private notes");
+        Check(Do(w,a,"mark",new(Zone:zone,X:2,Z:2,Life:2,Title:meeting))==null,"AC-1706 common mark");
+        static bool Entry(JsonElement view,string key,string text)=>view.GetProperty("entries").EnumerateArray()
+            .Any(e=>e.GetProperty(key).GetString()==text);
+        void CheckViews(World world,Player left,Player right,bool decided)
+        {
+            var first=View(world,left);var second=View(world,right);
+            string Job(int id)=>"Эвакуироваться из района · "+Routes.Get(id).Name;
+            Check(Entry(first,"text",Job(2)) && !Entry(first,"text",Job(3)) &&
+                Entry(second,"text",Job(3)) && !Entry(second,"text",Job(2)),"AC-1706 private driver assignments");
+            Check(Entry(first,"text",privateA) && !Entry(first,"text",privateB) &&
+                Entry(second,"text",privateB) && !Entry(second,"text",privateA) &&
+                Entry(first,"title","Дежурный") && !Entry(second,"title","Дежурный"),"AC-1706 notes and duty report remain private");
+            foreach(var view in new[]{first,second})
+            {
+                var mark=view.GetProperty("marks").EnumerateArray().Single(m=>m.GetProperty("title").GetString()==meeting);
+                Check(mark.GetProperty("author").GetInt32()==left.Id && mark.GetProperty("zone").GetInt32()==zone &&
+                    mark.GetProperty("x").GetDouble()==2 && mark.GetProperty("z").GetDouble()==2,"AC-1706 shared marker visible");
+                var ballot=view.GetProperty("decisions")[0];
+                int Choice(int id)=>ballot.GetProperty("votes").EnumerateArray().Single(v=>v.GetProperty("id").GetInt32()==id).GetProperty("choice").GetInt32();
+                Check(ballot.GetProperty("result").GetInt32()==(decided?1:0) && Choice(left.Id)==1 &&
+                    Choice(right.Id)==(decided?1:0),"AC-1706 personal actions never cast another vote");
+            }
+            string[] History(JsonElement view)=>view.GetProperty("entries").EnumerateArray()
+                .Where(e=>e.GetProperty("kind").GetString()=="history" && e.GetProperty("title").GetString()=="Архив завода")
+                .Select(e=>e.GetProperty("text").GetString()!).ToArray();
+            var history=History(first);
+            Check(history.Length==(decided?1:0) && history.SequenceEqual(History(second)) &&
+                (!decided || history[0]=="Хранитель · "+Factions.All[0].Title),"AC-1706 same archive outcome only after unanimity");
+        }
+        CheckViews(w,a,b,false);
+        Check(Do(w,b,"vote",yes)==null && Do(w,b,"vote",yes)==null && a.Atlas06.Entries.Count(e=>e.Kind=="history")==1,
+            "dissent, other activities, change and replay");
+        CheckViews(w,a,b,true);
         w.Connect("c",true);
         Check(Do(w,c,"return")!=null && Do(w,a,"invite",new(Peer:c.Id))==null && Do(w,c,"return")==null && Assets(c)==original && locker.Next==nextItem && locker.Projects.Contains("clinic"),"new invite restores exact stash, wallet, skills, standing and kit without reissue, project retained");
         Check(View(w,c).GetProperty("decisions")[0].GetProperty("votes").GetArrayLength()==2,"prior decision retains actual voters");
@@ -147,7 +189,7 @@ public static class UI06AtlasTests
         Check(Do(w,a,"note",new(Text:"отрывок",Title:"скрыто",Link:$"place:{Yard17.HomeId}:2:2"))==null,"persistent note");
         var excerpt=new AtlasRequest(Id:a.Atlas06.Entries.Last().Id,Peer:b.Id,Field:"text",Preview:"отрывок");
         Check(Do(w,a,"preview",excerpt)==null && Do(w,a,"share",excerpt)==null && Do(w,a,"note",new(Id:excerpt.Id,Text:"изменение"))==null,"send and private revision");
-        var folder=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"atlas-world"));
+        var folder=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"atlas-world-"+Guid.NewGuid().ToString("N")));
         var file=new WorldFile(Path.Combine(folder.FullName,"world.json"));
         file.Write(w,false);
         var saved=file.Read(w.WorldId);var hero=saved.Connect("a",true);
@@ -156,6 +198,7 @@ public static class UI06AtlasTests
         Check(Assets(returning)==original && saved.Locker!.Next==nextItem && saved.Locker.Projects.Contains("clinic"),"SQLite retains all profile assets and shared project");
         Check(reader.Atlas06.Entries.Single(e=>e.Text=="отрывок").Link=="" && reader.Atlas06.Entries.All(e=>e.Text!="изменение" && e.Title!="скрыто"),"SQLite excerpt survives without private fields");
         Check(Do(saved,hero,"vote",yes)==null && saved.Atlas06.Results.Count==2 && hero.Atlas06.Entries.Count(e=>e.Kind=="history")==2,"SQLite load and replay");
+        CheckViews(saved,hero,reader,true);
     }
     static void Membership(bool voluntary)
     {
@@ -248,7 +291,7 @@ public static class UI06AtlasTests
             "local collector plan reveals galleries and chambers");
         w.Return(c,false);w.Return(a,false);
         Check(Tunnels(c)==16 && Tunnels(a)==16 && Tunnels(b)==0,"personal plans retained on return to base");
-        var folder=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"atlas-levels"));
+        var folder=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"atlas-levels-"+Guid.NewGuid().ToString("N")));
         var file=new WorldFile(Path.Combine(folder.FullName,"world.json"));
         file.Write(w,false);
         w=file.Read(w.WorldId);a=w.Connect("a",true);b=w.Connect("b",true);c=w.Connect("c",true);

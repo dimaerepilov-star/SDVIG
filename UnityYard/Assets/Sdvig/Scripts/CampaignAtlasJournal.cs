@@ -84,6 +84,7 @@ namespace Sdvig.Yard
                     Array.Fill(atlasFilter,"");journalList=journalBody=Vector2.zero;
                     if(i==6)decisionAlert=false;
                 }
+            if(journalTab==5 && state.early?.orders!=null){Orders07(true);return;}
             if(journalTab==6){Decisions();return;}
             AtlasText(125,170,75,38,"Поиск",15,P.Secondary);
             journalSearch=Edit(197,170,322,38,"atlas-search",journalSearch,100);

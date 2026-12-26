@@ -5,9 +5,11 @@ internal static partial class LootChecks
 {
     public static void Coop05(string root,int port,string mode)
     {
-        if(Directory.Exists(root) || port is <21000 or >48000 || mode is not ("base" or "trade" or "storage" or "labels" or "raid" or "watch" or "medic" or
+        if(Directory.Exists(root) || port is <21000 or >48000 || mode is not ("ui08" or "ui08other" or "ui07" or "ui07make" or "ui07orders" or "ui07clinic" or "ui07search" or "base" or "trade" or "storage" or "labels" or "raid" or "watch" or "medic" or
             "map" or "mapraid" or "commsraid" or "commswall" or "commsfar" or "commslink" or "commsdead" or "commsnorelay"))
             throw new ArgumentException("Fresh UI05 directory, port and mode required");
+        bool grid=mode=="ui08";
+        if(grid)mode="ui07";
         var w=TestShift();
         w.Rules=new();
         DistrictJobs.Migrate(w);
@@ -75,7 +77,39 @@ internal static partial class LootChecks
                 if(!BaseStorage.TryDeposit(l,a,l.Create(pattern.Shell.Key) with {Contents=[]},false))
                     throw new InvalidOperationException(pattern.Shell.Key);
         }
+        if(mode is "ui07" or "ui07make" or "ui07clinic" or "ui07orders")Seed07(w,team);
+        if(mode=="ui07")foreach(var member in team)member.Relations!.Bought["0.wire"]=2;
+        if(mode is "ui07" or "ui07orders")foreach(var member in team)Approach07(w,member,grid?HubStop.Power:HubStop.Vendor);
+        if(mode=="ui07clinic")foreach(var member in team)Approach07(w,member,HubStop.Clinic);
+        if(mode=="ui07make")
+        {
+            foreach(var member in team)Desk07(w,member,HubStop.Workshop);
+            l.Store(l.Create("cloth",5));l.Store(l.Create("tape",3));
+        }
+        if(mode=="ui07orders")
+        {
+            var states=new[]{EarlyBase.Accepted,EarlyBase.Waiting,EarlyBase.Transit,EarlyBase.Ready,EarlyBase.Lost,EarlyBase.Closed};
+            var keys=new[]{"wire","bolts","coat12","bag20","helm25","bag30"};
+            for(int i=0;i<states.Length;i++)
+            {
+                var order=new EarlyBase.Order(l.Early.NextOrder++,a.Id,i<2?0:2,keys[i],100000,25000,i<2?1:6)
+                {
+                    Code=(i<2?"0.":"2.")+keys[i],Qty=i==1?3:1,Status=states[i],
+                    Reason=i switch{1=>"Ожидается товар фракции",2=>"Груз отправлен",3=>"Груз прибыл",4=>"Маршрут прерван",5=>"Аванс возвращён",_=>""},
+                    Cargo=i is 2 or 3 or 4?l.Create(keys[i]):null
+                };
+                l.Early.Orders.Add(order);
+                if(i!=5)a.Wallet-=order.Advance;
+            }
+        }
+        if(mode=="ui07search")
+        {
+            Ok(w,a,Cmd07(new("need","search-lamp",Key:"lampUnit",Qty:1,Purpose:"Светильник")));
+            SearchSeed07(w,a,team[1]);
+        }
         if(mode=="storage")UI05StorageTests.Seed(w);
+        if(grid)w.Balance=3000000;
+        if(mode=="ui08other"){w.Balance=w.UpgradeCost;Ok(w,team[0],new("upgrade"));}
         File.WriteAllText(Path.Combine(root,"fixture.json"),JsonSerializer.Serialize(new {
             world=w.WorldId.ToString("N"),zone=team[1].Zone,items=ids,money=team.Sum(p=>p.Wallet),mode
         }));

@@ -133,6 +133,7 @@ namespace Sdvig.Yard
         internal void Exchange(string verb,int id,int other=0,int slot=-1,int col=-1,int row=-1,bool flip=false,int quantity=0,string code="",int fromBox=-2)
         {
             if(stock==null || ItemPending)return;
+            if((verb is "obtain" or "supply" or "make") && Access07(verb) is string reason){Say(reason);return;}
             var item=InBag(id)??AtSource(id);
             if((verb=="arrange" || verb=="move") && item!=null && item.col==col && item.row==row && item.turned==flip)return;
             transferSound=verb switch {

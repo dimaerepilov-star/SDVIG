@@ -158,7 +158,11 @@ public static partial class Salvage
                     if(bin.Hidden==0)
                     {
                         world.Locker?.Orders.Record(world,"search",1,team.First().Name);
-                        foreach(var p in group.Where(q=>q.Section!=""))Career.Record(world,p,"search",shared:false);
+                        foreach(var p in group.Where(q=>q.Section!=""))
+                        {
+                            world.Locker?.Early.Inspect(p,map,bin);
+                            Career.Record(world,p,"search",shared:false);
+                        }
                     }
                 }
                 foreach(var p in group)p.SearchVersion++;

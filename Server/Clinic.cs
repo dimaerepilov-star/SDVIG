@@ -2,12 +2,12 @@ namespace Sdvig;
 
 public sealed class Clinic
 {
-    static readonly Ingredient[][] Parts=[
+    internal static readonly Ingredient[][] Parts=[
         Production.Recipes.Single(r=>r.Key=="clinic").Needs,
         [new("fasteners",2),new("cloth",4),new("tape",2)],
         [new("fasteners",4),new("cloth",8),new("tape",4)]
     ];
-    static readonly int[] Prices=[64000,160000,320000];
+    internal static readonly int[] Prices=[64000,160000,320000];
     static readonly Ingredient[] Treatment=[new("cloth",2),new("tape",1)];
     static readonly Recipe[] Medicines=[
         new("bandage","Бинт","Останавливает кровотечение.",[new("cloth",1)]),
@@ -17,7 +17,7 @@ public sealed class Clinic
     public int Upgrades {get;set;}
     public int Paid {get;set;}
     public Dictionary<string,int> Materials {get;set;}=[];
-    int Level(Locker locker)=>locker.Projects.Contains("clinic")?1+Upgrades:0;
+    internal int Level(Locker locker)=>locker.Projects.Contains("clinic")?1+Upgrades:0;
     public bool Valid(Locker locker)
     {
         int level=Level(locker);
@@ -51,7 +51,9 @@ public sealed class Clinic
                 item.Key=="aid" && area>=3 && body.Zones[area]==0 ||
                 body.Zones[area]==100 && body.Bleeding!=area+1)return "Средство не подходит для выбранной зоны.";
             if(item.Qty==1)p.Stash.RemoveAt(index);else p.Stash[index]=item with {Qty=item.Qty-1};
+            int before=body.Zones[area];
             body.Apply(p,area,item.Key);
+            p.RecordCare(w,area,before,"treat",item.Key,item.Id);
             w.Changed=true;
             return null;
         }
@@ -65,6 +67,7 @@ public sealed class Clinic
             return null;
         }
         if(level==3 || a.Other!=level+1)return "Уровень проекта изменился.";
+        if(locker.Early.Active("clinic"))return "Взносы и отмена доступны в карточке проекта.";
         var parts=Parts[level];
         switch(verb)
         {
@@ -98,17 +101,7 @@ public sealed class Clinic
                     }
                 locker.Next=next;w.Balance+=Paid;
                 break;
-            case "clinicFinish":
-                if(Paid!=Prices[level] || parts.Any(i=>Materials.GetValueOrDefault(i.Key)!=i.Qty))
-                    return "Нужны все материалы и деньги.";
-                if(level==0)
-                {
-                    locker.Projects.Add("clinic");locker.Trade.Project("clinic");
-                    if(locker.OrderKey=="clinic")locker.OrderKey="";
-                }
-                else Upgrades++;
-                w.Report($"{p.Name} завершил улучшение медпункта до уровня {level+1}.");
-                break;
+            case "clinicFinish":return "Подтвердите строительство у объекта.";
             default:return "Неизвестная операция медпункта.";
         }
         Paid=0;Materials.Clear();return null;

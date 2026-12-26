@@ -333,9 +333,30 @@ namespace Sdvig.Yard
             if(scenario=="airloot"){yield return AirLootProof();yield break;}
             if(scenario.StartsWith("ui05-",StringComparison.Ordinal))
             {
-                yield return Until(()=>InGame || Ready && game!=null && Station==0,"connected UI05",40);
+                var args07=Environment.GetCommandLineArgs();
+                bool early=args07.Any(a=>a.StartsWith("ui07",StringComparison.Ordinal) || a is "ui08" or "ui08resume");
+                int target07=args07.Any(a=>a is "ui08" or "ui08resume")?HubStop.Power:
+                    args07.Contains("ui07clinic")?HubStop.Clinic:args07.Contains("ui07resume")?HubStop.Garage:
+                    args07.Contains("ui07make")?HubStop.Workshop:HubStop.Vendor;
+                yield return Until(()=>InGame || Ready && game!=null && (Station==0 || early && NearDesk==target07),"connected UI05",40);
                 if(testingDone)yield break;
-                if(!InGame)CommandToServer("base");
+                if(!InGame)
+                {
+                    if(early)
+                    {
+                        Debug.Log($"[UI07] entry station={Station} desk={NearDesk} target={target07} position={self?.x}/{self?.z}");
+                        CheckCampaign(NearDesk==target07,"prepared yard approach "+target07);
+                        if(testingDone)yield break;
+                        if(target07 is HubStop.Clinic or HubStop.Garage)
+                        {
+                            yield return YardView07(target07,target07==HubStop.Garage?1:0,"before");
+                            if(testingDone)yield break;
+                        }
+                        if(target07==HubStop.Power)yield return ShotCampaign("ui08-panel-yard");
+                        yield return Shortcut(KeyCode.F);
+                    }
+                    else CommandToServer("base");
+                }
                 yield return Until(()=>InGame && game.state?.me!=null,"entered UI05",40);
                 if(testingDone)yield break;
             }
@@ -344,6 +365,8 @@ namespace Sdvig.Yard
             {
                 var options=Environment.GetCommandLineArgs();
                 string mode=options[Array.IndexOf(options,"-mode05")+1];
+                if(mode is "ui08" or "ui08resume"){yield return UI08Probe(mode);yield break;}
+                if(mode.StartsWith("ui07",StringComparison.Ordinal)){yield return UI07Probe(mode);yield break;}
                 if(mode is "map" or "mapraid" or "mapresume")yield return MapProof06(mode);
                 else if(mode.StartsWith("comms",StringComparison.Ordinal))yield return CommsProof06();
                 else yield return CoopProof05();

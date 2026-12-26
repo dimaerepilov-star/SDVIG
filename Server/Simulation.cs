@@ -12,13 +12,24 @@ public static partial class Simulation
     {
         if(world.Home!=null && world.Online.Count>0)
         {
+            double previous=world.ClockMinutes;
             world.ShiftTicks++;
             if(world.Rules is {Mode:>=0} rules)
                 world.CalendarMinutes+=ShiftCycle.DayLength*Step/(rules.DayMinutes*60);
             if(world.Locker!=null)
             {
                 if(world.Rules==null)world.Duty.Advance(world);
+                else
+                {
+                    var power=world.Locker.Early.Power;
+                    // Settle automatic trips before advancing a batch, including its final tick.
+                    power.Advance(world,world.ClockMinutes-previous);
+                    if(!power.Workshop)
+                        foreach(var owner in world.Players.Values)
+                            if(owner.Making is {} batch)owner.Making=batch with {Due=batch.Due+1};
+                }
                 Production.Advance(world);
+                world.Locker.Early.Advance(world);
                 SupplyRun.BackgroundTick(world);
             }
         }

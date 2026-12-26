@@ -125,7 +125,7 @@ public static class BaseStorage
         int id=-100;
         foreach(var output in locker.Data05.Outputs.Values.Where(o=>o.Shared==shared && (shared || o.Owner==p.Id)))
             for(int i=0;i<output.Qty;i++)
-                if(copy.Insert(new Find(id--,output.Key))!=1)return null;
+                if(copy.Insert(new Find(id--,output.Key){CraftQuality=output.Quality})!=1)return null;
         return copy;
     }
 

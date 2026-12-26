@@ -34,7 +34,7 @@ public static partial class Salvage
             new{known=true,storageValue=home?UI05Storage.Value(p,item):0,
             construction=home && UI05Storage.Need(w,item,true),crafting=home && UI05Storage.Need(w,item,false),
             caliber=GameCatalog.Ammo(item.Key)?item.Key:item.Assembly?GameCatalog.Family(item.Parts!):"",estimate,estimateMin,estimateMax,item.Width,item.Height,item.Type.Shape,item.Dirt,item.Wet,children=item.Owner==0 && (home && StashCases.For(item.Key)!=null || Carrier(item) || item.Type.PackWidth>0 && (home || p.OpenBag==item.Id))?item.Contents?.Select(View):null,
-            links=item.Assembly?Links(item.Parts!):null,item.Id,item.Key,item.Integrity,item.Ceiling,item.Trips,item.Title,item.Source,service=Wardrobe.Fee(item,w.BaseLevel),item.Brought,item.Origin,price=Goods.LocalBuyback(item),item.Qty,item.Col,item.Row,item.Turned,parts=Messages.Worn(item.Parts,item.Integrity),item.Loaded,item.Special,item.Feed,item.Platform,item.Stored,item.Issued,
+            links=item.Assembly?Links(item.Parts!):null,item.Id,item.Key,item.CraftQuality,item.Integrity,item.Ceiling,item.Trips,item.Title,item.Source,service=Wardrobe.Fee(item,w.BaseLevel),item.Brought,item.Origin,price=Goods.LocalBuyback(item),item.Qty,item.Col,item.Row,item.Turned,parts=Messages.Worn(item.Parts,item.Integrity),item.Loaded,item.Special,item.Feed,item.Platform,item.Stored,item.Issued,
             profile=item.Assembly && Armory.Validate(item.Parts!,w.Research)==null?Armory.Describe(item.Parts!,true):null,
             returnTo=item.Owner==0?"":w.Players.Values.Single(q=>q.Id==item.Owner).Name,grams=CarryLoad.Weigh(item)};
         }
@@ -82,6 +82,7 @@ public static partial class Salvage
         Require(w.Home!=null && locker.Next>0 && locker.Revision>0 && locker.Orders?.Valid()==true);
         Require(locker.Projects!=null && locker.Projects.All(key=>Production.Recipes.Any(r=>r.Project && r.Key==key)));
         Require(locker.Clinic?.Valid(locker)==true);
+        Require(locker.Early.Power?.Valid()==true);
         Require(locker.OrderKey!=null && (locker.OrderKey.Length==0 ||
             Production.Recipes.Any(r=>r.Key==locker.OrderKey) && !locker.Projects!.Contains(locker.OrderKey)));
         var players=w.Players.Values.Select(p=>p.Id).ToHashSet();
@@ -105,6 +106,7 @@ public static partial class Salvage
             }
             else StashCases.Validate(w,value,entry=>Item(entry,rewardOwner:rewardOwner));
             Require(value.Origin==0 || Routes.Known(value.Origin));
+            Require(value.CraftQuality is null or >=0 and <=100);
             Require(value.Dirt is >=0 and <=100 && value.Wet is >=0 and <=100);
             Require(value.RewardOwner==0 || w.Rules!=null && value.RewardOwner==rewardOwner &&
                 value.Key is ("aid" or "bandage") && value.Owner==0 && !value.Issued && value.Origin==0);
@@ -178,6 +180,24 @@ public static partial class Salvage
         {
             Require(w.Players.Values.Any(p=>p.Id==entry.Key));
             Collection(entry.Value);
+        }
+        foreach(var refund in locker.Early.PreviousLifeRefunds)
+        {
+            Require(w.Players.Values.Any(p=>p.Id==refund.Owner && p.Generation>refund.Generation) &&
+                refund.Generation>0 && refund.Wallet>=0 && refund.Cash==0 && refund.Common.Count==0);
+            Collection(refund.Personal);
+        }
+        foreach(var project in locker.Early.Works.Values)
+            foreach(var entry in project.Entries)
+            {
+                Require(players.Contains(entry.Owner) && entry.Wallet>=0 && entry.Cash>=0);
+                Collection(entry.Personal);Collection(entry.Common);
+            }
+        foreach(var order in locker.Early.Orders)
+        {
+            Require(players.Contains(order.Owner) && order.Price>0 && order.Advance==(order.Price+2)/4 &&
+                order.Credit>=0 && order.Credit<=order.Advance && (order.Cargo==null || order.Cargo.Key==order.Key));
+            if(order.Cargo!=null)Item(order.Cargo);
         }
         Collection(locker.Data05.Common);
         Collection(locker.Data05.VehicleCargo);

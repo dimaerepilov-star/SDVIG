@@ -15,6 +15,8 @@ namespace Sdvig.Yard
         internal Depot depot;
         int batchQty=1;
         float batchDue;
+        bool BatchPaused08=>state.full08?.paused==true;
+        float BatchLeft08=>Mathf.Max(0,BatchPaused08?state.making.left:batchDue-Time.unscaledTime);
         string making="pouch",building="lights",buying="bolts";
 
         bool HasOrder=>!string.IsNullOrEmpty(state?.orderList?.key);
@@ -87,7 +89,8 @@ namespace Sdvig.Yard
         {
             if(page!=Page.Base || window!=Window.None)Go(Page.Base);
             depot=tab;recycle=0;
-            if(tab==Depot.Trade)SetMerchant(0);
+            tab07=tab switch {Depot.Trade=>"trade",Depot.Craft=>"make",Depot.Projects=>"projects",_=>"overview"};
+            if(tab==Depot.Trade && state.early?.projects==null)SetMerchant(0);
             if(key==null)return;
             if(tab==Depot.Trade && !state.manual)buying=key;
             else if(tab==Depot.Craft)making=key;
@@ -191,8 +194,8 @@ namespace Sdvig.Yard
             if(!projects && state.making is {qty:>0} running)
             {
                 var job=Array.Find(catalog.recipes,r=>r.key==running.key);
-                float left=Mathf.Max(0,batchDue-Time.unscaledTime);
-                Text(580,598,620,43,"В работе    /    "+job.name+"  × "+running.qty,19,Paper);
+                float left=BatchLeft08;
+                Text(580,598,620,43,(BatchPaused08?"Пауза  /  нет питания":"В работе")+"    /    "+job.name+"  × "+running.qty,19,Paper);
                 Text(1189,598,168,43,Mathf.CeilToInt(left)+" с",18,Amber,Right);
                 Meter(581,651,774,job.seconds-left,job.seconds,Mint,7);
                 return;
@@ -205,7 +208,8 @@ namespace Sdvig.Yard
             else Text(580,605,329,54,built?"Действует для всей смены":!ready && state.balance<spec.cost?
                 "Не хватает "+Rubles.Format(spec.cost-state.balance):ready?"Всё в наличии":"Не хватает деталей",17,ready||built?Mint:Hint);
             string make=built?"Проект завершён":projects?"Улучшить за "+Rubles.Format(spec.cost):"Изготовить  × "+quantity;
-            if(Press(949,604,409,55,make,true,ready&&!ItemPending,19)){Exchange("make",0,code:spec.key,quantity:quantity);batchQty=1;}
+            string access=Access07("make");
+            if(Press(949,604,409,55,access??make,true,access==null && ready&&!ItemPending,19)){Exchange("make",0,code:spec.key,quantity:quantity);batchQty=1;}
         }
 
     }

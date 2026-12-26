@@ -45,7 +45,7 @@ public static class Routes
         zone=w.Maps.Values.FirstOrDefault(m=>m.Region==r.Id)?.Id??0
     });
 
-    static bool Open(World w,int id)=>w.Routes.Contains(id) &&
+    internal static bool Open(World w,int id)=>w.Routes.Contains(id) &&
         (w.Rules==null || w.Locker!.Garage.Level>=Garage.Required(id));
 
     static void Unlock(World w,Destination r)

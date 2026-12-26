@@ -3,7 +3,7 @@ namespace Sdvig
     // East yard coordinates in metres. The west layout mirrors the same entrances.
     public readonly struct HubStop
     {
-        public const int Private=1, Warehouse=2, Workshop=3, Vendor=4, Clinic=5, Range=6, Garage=7, Count=7;
+        public const int Private=1, Warehouse=2, Workshop=3, Vendor=4, Clinic=5, Range=6, Garage=7, Power=8, Count=Power;
         public readonly int Id;
         public readonly string Name;
         public readonly float X,Z,Yaw;
@@ -23,6 +23,7 @@ namespace Sdvig
                 case Clinic:return new HubStop(id,"Медпункт",8.84f,10.92f,180,1,side);
                 case Range:return new HubStop(id,"Полигон",-13.66f,9.52f,85,0,side);
                 case Garage:return new HubStop(id,"Водитель",12.39f,18.55f,-116,2,side);
+                case Power:return new HubStop(id,"Электрощит",-1.25f,33.85f,180,0,side);
                 default:return default;
             }
         }

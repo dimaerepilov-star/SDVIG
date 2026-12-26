@@ -46,7 +46,7 @@ public static class Messages
     {
         type = "state",
         me = w.Rules!=null?(object)new {p.Id,p.Name,p.Generation,p.NeedsCharacter,p.Zone,p.Wallet}:new { p.Id, p.Name, p.Zone, p.Wallet, p.Outfit!.Credits, p.Outfit.JoinedOrder },
-        order=w.Rules==null?w.Courtyard!.Order:null, w.Balance, projects=w.Locker?.Projects,w.Rules,manual=w.Rules!=null,keepGear=w.Rules?.KeepGear==true,difficulty=w.Rules?.Difficulty??1,routes=Routes.Board(w,p),duty=ShiftDuty.Ticket(w),
+        order=w.Rules==null?w.Courtyard!.Order:null, w.Balance, projects=w.Locker?.Projects,works07=w.Rules==null || !UI06Atlas.Member(p)?null:w.Locker?.Early.Projects(w,p),w.Rules,manual=w.Rules!=null,keepGear=w.Rules?.KeepGear==true,difficulty=w.Rules?.Difficulty??1,routes=Routes.Board(w,p),duty=ShiftDuty.Ticket(w),
         team = w.Players.Values.Where(m => w.Online.Contains(m.Id) && (m==p || UI06Atlas.Group(p,m))).Select(m => new { m.Id, m.Name, m.Zone })
     }) : Pack(new
     {
@@ -59,9 +59,11 @@ public static class Messages
                 p.MaxAmmo, p.ReloadTime, p.MaxShield, p.MaxRepairs, p.Speed, p.LastTrip, outfit=Outfit(w,p), p.BroughtBack, p.PackWidth, p.ProtectedCargo,
             ranks = Progress.Branches.SelectMany(b=>b.Skills).Select(t=>new { t.Key, level=p.Progress.Rank(t.Key) }) },
         w.Rules,manual=w.Rules!=null,keepGear=w.Rules?.KeepGear==true,difficulty=w.Rules?.Difficulty??1,routes=Routes.Board(w,p),
+        early=w.Locker?.Early.View(w,p),
+        full08=w.Locker?.Early.Power.View(w,p),
         clinic=p.Zone==0 && w.Rules!=null?w.Locker?.Clinic.View(w):null,
         making=p.Making is {} batch?new {batch.Key,batch.Qty,left=(batch.Due-w.ShiftTicks)*Simulation.Step}:null,
-        factions=Factions.Board(p,w.Locker,PatrolOutfitter.For(w)),contacts=w.Rules!=null?[]:w.Locker==null?null:p.Career.Contacts, totals=w.Locker==null?null:p.Career.Totals,
+        factions=Factions.Board(p,w.Locker,PatrolOutfitter.For(w),w),contacts=w.Rules!=null?[]:w.Locker==null?null:p.Career.Contacts, totals=w.Locker==null?null:p.Career.Totals,
         effects=w.Locker==null?null:new { search=p.Career.SearchTicks*Simulation.Step, p.Career.CapacityBonus, heal=p.Career.HealSeconds(false) },
         suppliesLeft=w.Rules!=null?Array.Empty<int>():w.Locker==null?null:Production.Offers.Select(p.Career.Left),orders=w.Rules==null?w.Locker?.Orders:null,duty=ShiftDuty.Ticket(w),
         factionJobs=p.Relations?.Seats.Select((seat,i)=>(seat,i)).Where(x=>x.seat.Active).Select(x=>{

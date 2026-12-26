@@ -290,6 +290,7 @@ namespace Sdvig.Yard
                 GUI.DrawTexture(new Rect(r.x+3,r.y+3,size,size),Symbol(goods[f.key],f.turned),ScaleMode.ScaleToFit,true);
             }
             else Unknown04(f,r);
+            if(known && Needed07(f.key))T04(r.x+3,r.y+2,18,18,"+",15,P.Accent);
             if(r.width>=90)T04(r.x+46,r.y,r.width-52,r.height,Name04(f),15);
             if(stock.secured==f.id)T04(r.x+3,r.y,r.width-5,20,"Чехол",13,P.Accent);
             if(f.qty>1)T04(r.x+2,r.yMax-23,r.width-6,22,"×"+f.qty,14,P.Text,Right);

@@ -107,6 +107,9 @@ namespace Sdvig.Yard
                     int last=zone;
                     bool first=state==null;
                     bool changeHeld=!first && map!=null && last!=0 && last==next.me.zone && !Same(state.me.gear,next.me.gear);
+                    if(!first && request07!=null && (last!=next.me.zone || state.me.hubDesk!=next.me.hubDesk ||
+                        state.early?.vendor!=next.early?.vendor || state.early?.workshop!=next.early?.workshop))
+                        Changed07();
                     state=next;
                     if(changeHeld){ShowHeld();HudWeapon();}
                     if(state.making!=null)batchDue=Time.unscaledTime+state.making.left;
@@ -411,6 +414,7 @@ namespace Sdvig.Yard
                 return;
             }
             bool Down(KeyCode k)=>host.KeyDown(k);
+            if(Input07())return;
             if(AtlasInput())return;
             if(CommsInput06())return;
             if(GroupInput05())return;

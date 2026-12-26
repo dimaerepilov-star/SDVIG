@@ -52,10 +52,11 @@ namespace Sdvig.Yard
         [Serializable] public class Effects { public float search,heal; public int capacityBonus; }
         [Serializable] public class Practice { public string name,action,effect; public int[] marks; }
         [Serializable] public class Assignment { public string name; public int reward; public Objective[] steps; }
-        [Serializable] public class TradeLot { public string key,code; public int id,price,left,rank,qty,quality,extra; public bool open; public Ingredient[] needs; }
+        [Serializable] public class TradeLot { public string key,code,orderSource,orderReason; public int id,price,left,rank,qty,quality,extra,stock,limit; public bool open,orderable; public Ingredient[] needs; }
         [Serializable] public class Side
         {
             public int[] ties;
+            public long budget;
             public int paperGain,paperLoss,paperChange,paperReward;
             public string name,title,interest,level,label;
             public int score,stage,done,demand,target,reward;
@@ -122,8 +123,52 @@ namespace Sdvig.Yard
             public bool open,job;
         }
         [Serializable] public class Crossing : Point { public int side; }
+        [Serializable] public class EarlyLine { public string code; public int id,qty,price,left; public bool shared; }
+        [Serializable] public class EarlyRequest
+        {
+            public string action,op,token,key,purpose;
+            public int shop,id,qty,wallet,cash,priority;
+            public bool shared;
+            public EarlyLine[] lines;
+        }
+        [Serializable] public class EarlyQuote
+        {
+            public string op,token,error;
+            public long buy,sell; public int qty,wear,quality,personalFree,sharedFree;
+            public long wallet,cash;
+            public bool done;
+            public EarlyLine[] lines;
+        }
+        [Serializable] public class EarlyOrder { public bool searching,refundOnly,canRetry,canSearch; public int id,shop,price,advance,credit,due; public string key,status,reason,source; }
+        [Serializable] public class EarlyNeed { public string key,purpose; public int qty,priority,missing; public bool shared; }
+        [Serializable] public class EarlyProject
+        {
+            public string key,name;
+            public int price,paid,level,revision,seconds;
+            public bool near,ready;
+            public GaragePart[] parts;
+        }
+        [Serializable] public class Early
+        {
+            public bool vendor,workshop;
+            public EarlyQuote quote;
+            public EarlyOrder[] orders;
+            public EarlyNeed[] needs;
+            public EarlyProject[] projects;
+            public int durability;
+        }
+        [Serializable] public class Circuit08 { public string key,name,reason; public int kw,order; public bool on; }
+        [Serializable] public class Full08
+        {
+            public double minutes,charge,capacity,available,solarKw;
+            public int level,load,workshop;
+            public bool paused,battery,grid,solar,water,canSwitch;
+            public Circuit08[] rooms;
+        }
         [Serializable] public class State
         {
+            public Full08 full08;
+            public Early early;
             public Member me;
             public Quotes quotes;
             public RivalGear[] visitors;
@@ -302,7 +347,15 @@ namespace Sdvig.Yard
         {
             public int gear,backpack,vest,pouch,worn,packed,total,limit,penalty;
         }
-        [Serializable] public class CareEntry04 { public int area,item,before,after; public long tick; public string supply; }
+        [Serializable] public class CareEntry04
+        {
+            public int area,item,before,after,injury;
+            public int[] related;
+            public long tick;
+            public double minutes;
+            public bool bleeding,timed;
+            public string supply,kind;
+        }
         [Serializable] public class Patient04 { public int id,state,supplyId; public bool bleeding,canHelp,known; public string name,action,reason; public float duration; public int[] zones; }
         [Serializable] public class Treatment04 { public int item,area,after; public bool stopsBleeding; public string supply; public float duration; }
         [Serializable] public class Reserve04 { public int col,row,width,height; public string category; }

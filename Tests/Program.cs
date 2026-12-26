@@ -1,5 +1,10 @@
 using Sdvig;
 using static Sdvig.Physics;
+if(args is ["--ui07-relocate",var path07,"garage"]){LootChecks.Relocate07(path07);return;}
+if(args is ["--ui07-garage"]){LootChecks.GarageProgression();return;}
+if(args is ["--ui07"]){LootChecks.EarlyChecks();return;}
+if(args is ["--ui08"]){LootChecks.HubAccess();LootChecks.FullCampaign08();return;}
+if(args is ["--ui08-patrol"]){LootChecks.PatrolDelivery08();return;}
 if(args is ["--ui06-atlas"]){UI06AtlasTests.Run();return;}
 if(args is ["--ui06-comms"]){UI06CommsTests.Run();return;}
 if(args is ["--ui05-restore",var restore05]){UI05ReturnPair.Restore(restore05);return;}

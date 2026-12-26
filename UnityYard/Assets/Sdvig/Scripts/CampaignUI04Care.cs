@@ -12,6 +12,52 @@ namespace Sdvig.Yard
         Vector2 careScroll04,historyScroll04;
         int heldMedicine04;
         bool historyOpen04;
+        int injury08;
+        static readonly string[] filters08={"Все события","Выбранная зона","Травмы","Лечение","Восстановление","Кровотечение"};
+        void CareHistory08(int area)
+        {
+            const float x=895,w=389;
+            if(AtlasButton(x,155,w,42,"Вернуться к состоянию")){historyOpen04=false;return;}
+            if(AtlasButton(x,205,w,42,injury08>0?"Травма №"+injury08+"    /    Сбросить":filters08[history04]+"    ›"))
+            {
+                history04=injury08>0?0:(history04+1)%filters08.Length;
+                injury08=0;historyScroll04=Vector2.zero;
+            }
+            var log=(stock.treatmentHistory??Array.Empty<CareEntry04>()).Reverse().Where(t=>
+                injury08>0?t.injury==injury08 || t.kind!="strike" && t.related?.Contains(injury08)==true:history04 switch
+                {
+                    1=>t.area==area,
+                    2=>t.kind=="strike",
+                    3=>t.kind is "treat" or "stabilize" or "assist" or "revive" || string.IsNullOrEmpty(t.kind) && t.item>0,
+                    4=>t.kind is "restore" or "back" || t.after>t.before,
+                    5=>t.bleeding || t.supply=="bandage",
+                    _=>true
+                }).ToArray();
+            if(log.Length==0){T04(x,263,w,42,"Нет событий",17,P.Secondary);return;}
+            historyScroll04=CampaignScroll05.Begin(new Rect(x,257,w,464),historyScroll04,new Rect(0,0,w,log.Length*108));
+            for(int i=0;i<log.Length;i++)
+            {
+                var t=log[i];
+                var clock=new ShiftCycle(t.minutes);
+                string when=t.timed?"День "+(clock.Day+1)+"   "+clock.TimeLabel:"Время неизвестно";
+                string kind=t.kind switch
+                {
+                    "strike"=>"Травма","stabilize"=>"Стабилизация","restore"=>"Восстановление",
+                    "revive"=>"Реанимация","assist"=>"Помощь","back"=>"Возвращение",_=>"Лечение"
+                };
+                string zoneName=t.area>=0 && t.area<7?BodyParts[t.area]:"";
+                float y=i*108;
+                Fill(0,y,w,103,P.Panel);
+                T04(9,y+2,239,31,when,15,P.Secondary);
+                if(t.injury>0 && GUI.Button(new Rect(249,y+2,135,31),GUIContent.none,GUIStyle.none))
+                {injury08=t.injury;historyScroll04=Vector2.zero;}
+                if(t.injury>0)T04(249,y+2,135,31,"Травма №"+t.injury+" ›",14,P.Accent,Mid);
+                T04(9,y+35,w-15,31,kind+"    "+zoneName+(t.bleeding?" • Кровотечение":""),15);
+                string supply=t.item>0?"№"+t.item+"    "+(t.supply!=null && goods.TryGetValue(t.supply,out var f)?f.name:"Средство")+"    ":"";
+                T04(9,y+67,w-15,31,supply+(t.before==t.after?"":t.before+" → "+t.after),15,P.Secondary);
+            }
+            CampaignScroll05.End(ref historyScroll04);
+        }
         internal void CareItems04(int[] zones,int blood)
         {
             var e=Event.current;
@@ -53,6 +99,7 @@ namespace Sdvig.Yard
             }
             if(e.type==EventType.MouseUp)heldMedicine04=0;
             T04(520,693,335,38,blood>0?"Кровотечение":zones.Any(z=>z<100)?"Есть повреждения":BodyStatus(BodyNow,player.health),16,P.Secondary,Mid);
+            if(historyOpen04){CareHistory08(k);return;}
             T04(868,144,416,42,BodyParts[k],23);
             if(B04(868,197,416,40,bleeding?"Кровотечение   ·   Срочно":"Кровотечения нет",trauma04==1,bleeding))trauma04=1;
             if(B04(868,243,416,40,ZoneText(k,zones[k],false),trauma04==0,zones[k]<100))trauma04=0;
@@ -74,18 +121,7 @@ namespace Sdvig.Yard
                 if(B04(1120,489,164,46,"Отмена"))medicine04=0;
             }
             else T04(868,391,416,54,selected!=null?"Средство не подходит":supplies.Any(Fits)?"Выберите средство слева":"Нет подходящего средства",17,P.Secondary);
-            if(B04(868,563,416,39,historyOpen04?"Скрыть историю":"История лечения",historyOpen04))historyOpen04=!historyOpen04;
-            if(!historyOpen04)return;
-            if(B04(868,609,416,31,new[]{"Все события","Выбранная зона","Кровотечение · бинты","Восстановление"}[history04]))history04=(history04+1)%4;
-            var log=(stock.treatmentHistory??Array.Empty<CareEntry04>()).Reverse().Where(t=>t.area>=0 && t.area<7 &&
-                (history04==0 || history04==1 && t.area==k || history04==2 && t.supply=="bandage" || history04==3 && t.after>t.before)).ToArray();
-            historyScroll04=CampaignScroll05.Begin(new Rect(868,645,416,92),historyScroll04,new Rect(0,0,416,log.Length*30));
-            for(int i=0;i<log.Length;i++)
-            {
-                var entry=log[i];
-                T04(0,i*30,416,30,BodyParts[entry.area]+"   №"+entry.item+"    "+entry.before+" → "+entry.after,15,P.Secondary);
-            }
-            CampaignScroll05.End(ref historyScroll04);
+            if(stock.treatmentHistory!=null && AtlasButton(868,563,416,39,"История лечения"))historyOpen04=true;
         }
     }
 }

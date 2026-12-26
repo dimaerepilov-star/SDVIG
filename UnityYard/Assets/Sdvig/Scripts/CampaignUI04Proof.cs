@@ -24,6 +24,10 @@ namespace Sdvig.Yard
             Math.Abs(movement.input.forward-.35f)<.001f;
         internal string PointerProof04()=>$"pressed={pressed04} drag={Drag04} hover={hover04} mouse={mouse} operation={Operation04}";
         internal void PreviewCare04(int item){patient=0;chosenZone=3;medicine04=item;trauma04=0;}
+        internal bool HistoryShown08=>historyOpen04;
+        internal int HistoryFilter08=>history04;
+        internal bool OwnCare08=>patient==0;
+        internal string CareGeometry08=>$"window={window} modern={Modern04} field={InField} scale={lastWindowScale} origin={windowOrigin} offset={windowOffset} viewport={WorkspaceRect}";
         internal bool Geometry04()
         {
             var cells=Gear04.Concat(Quick04).ToArray();
@@ -34,6 +38,58 @@ namespace Sdvig.Yard
 
     public sealed partial class YardCoop
     {
+        IEnumerator MedicalHistory08(int supply)
+        {
+            if(slot==1)
+            {
+                yield return Until(()=>game.stock.treatmentHistory?.Count(e=>e.kind=="stabilize" && e.item>0)==1,
+                    "one stabilization recorded for patient",12);
+                if(testingDone)yield break;
+            }
+            yield return Pair07("care08-awake");
+            if(testingDone)yield break;
+            bool PrivateHistory()
+            {
+                var log=game.stock.treatmentHistory;
+                if(log==null)return false;
+                return slot==1?log.Count(e=>e.kind=="stabilize" && e.item==supply && e.area==3 && !e.bleeding)==1:
+                    !log.Any(e=>e.kind=="stabilize" || e.item==supply);
+            }
+            if(slot==1)supply=int.Parse(File.ReadAllText(Path07("care08-supply")));
+            CheckCampaign(PrivateHistory(),"patient receives matching aid record, medic does not receive patient history");
+            if(testingDone)yield break;
+            Debug.Log($"[UI08] care slot={slot} supply={supply} own entries={game.stock.treatmentHistory.Length} scripted Care open and IMGUI clicks");
+            foreach(var entry in game.stock.treatmentHistory)Debug.Log("[UI08] own care "+JsonUtility.ToJson(entry));
+            game.Open(Campaign.Window.Care);
+            yield return null;
+            if(!game.OwnCare08)yield return PressAt(1000,85);
+            CheckCampaign(game.window==Campaign.Window.Care && game.OwnCare08 && !game.HistoryShown08,"own care starts on status");
+            if(testingDone)yield break;
+            game.Inject07=true;
+            yield return ShotCampaign("care08-status");
+            Debug.Log("[UI08] care content pointer (1050,581) "+game.CareGeometry08);
+            yield return PressAt(1050,581);
+            yield return Until(()=>game.HistoryShown08 && game.HistoryFilter08==0,"open own treatment history");
+            if(testingDone)yield break;
+            yield return ShotCampaign("care08-all");
+            foreach(var filter in new[]{"zone","injuries","treatment","recovery","bleeding","all-again"})
+            {
+                int next=(game.HistoryFilter08+1)%6;
+                yield return PressAt(1060,225);
+                yield return Until(()=>game.HistoryShown08 && game.HistoryFilter08==next,"care filter "+filter);
+                if(testingDone)yield break;
+                yield return ShotCampaign("care08-"+filter);
+            }
+            yield return PressAt(1060,175);
+            game.Inject07=false;
+            yield return Until(()=>game.window==Campaign.Window.Care && !game.HistoryShown08,"history back to status");
+            if(testingDone)yield break;
+            CheckCampaign(PrivateHistory(),"filtering did not duplicate or expose treatment");
+            if(testingDone)yield break;
+            yield return ShotCampaign("care08-return");
+            yield return Pair07("care08-end");
+        }
+
         IEnumerator PairProof04()
         {
             var args=Environment.GetCommandLineArgs();
@@ -56,6 +112,7 @@ namespace Sdvig.Yard
                     yield return Until(()=>game.player.body.bleeding==0 && game.player.body.state==0,"patient awake after aid",28);
                     if(testingDone)yield break;
                     yield return ShotCampaign("awake");
+                    yield return MedicalHistory08(0);
                 }
                 else
                 {
@@ -79,9 +136,10 @@ namespace Sdvig.Yard
                     yield return Until(()=>(game.Find04(supply)?.qty??0)==count-1,"single partner supply charge");
                     if(testingDone)yield break;
                     Trace("stabilized");
-                    yield return new WaitForSecondsRealtime(2);
+                    File.WriteAllText(Path07("care08-supply"),supply.ToString());
+                    yield return MedicalHistory08(supply);
                 }
-                FinishCampaign();yield break;
+                if(!testingDone)FinishCampaign();yield break;
             }
             if(scenario.Contains("base"))
             {

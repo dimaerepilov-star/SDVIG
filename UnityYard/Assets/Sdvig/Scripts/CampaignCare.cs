@@ -13,6 +13,9 @@ namespace Sdvig.Yard
 
         void BeginCare()
         {
+            historyOpen04=false;
+            history04=injury08=0;
+            historyScroll04=Vector2.zero;
             medicine04=trauma04=0;
             patient=player?.prompt?.verb is "assist" or "stabilize" or "revive"?player.prompt.id:0;
             PickZone();
@@ -197,7 +200,12 @@ namespace Sdvig.Yard
             }
             Fill(878,154,1,572,Rule);
             int k=chosenZone;
-            Text(907,158,375,43,BodyParts[k],23,Paper);
+            if(!InField && stock?.treatmentHistory!=null)
+            {
+                if(historyOpen04){CareHistory08(k);return;}
+                if(B04(1101,158,181,43,"История лечения"))historyOpen04=true;
+            }
+            Text(907,158,190,43,BodyParts[k],23,Paper);
             Text(907,215,375,34,ZoneText(k,zones[k],blood==k+1),19,blood==k+1?Salmon:HealthTint(shownZones[k]));
             string symptom=k>=5 && zones[k]<55?"Снижена скорость передвижения.":
                 k>=3 && k<=4 && zones[k]<45?"Смена магазина занимает больше времени.":

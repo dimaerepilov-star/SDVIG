@@ -65,7 +65,7 @@ internal static partial class LootChecks
         var lastPart=new Command("garageFund",1,garage.Revision,Stock:new(Code:"fuse",Quantity:1));
         Ok(w,b,lastPart);No(w,a,lastPart);
         var complete=Finish();
-        Ok(w,a,complete);No(w,b,complete);
+        No(w,a,complete);Build07(w,a,"garage");No(w,b,complete);
         Ride(b,2);No(w,a,new("travel",4));
         for(int level=2;level<=3;level++)
         {
@@ -73,7 +73,7 @@ internal static partial class LootChecks
                 new[]{("bearing",2),("relayUnit",1),("fasteners",4)};
             foreach(var (key,count) in inputs){Stock(key,count);Contribute(b,key,count);}
             Contribute(a,"rubles",level==2?120000:280000);
-            Ok(w,b,Finish());
+            Build07(w,b,"garage");
             if(level==2)
             {
                 Ride(a,4);

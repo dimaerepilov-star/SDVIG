@@ -79,7 +79,7 @@ namespace Sdvig.Yard
             new Command("cancel","Прервать действие",World,"X","field"),
             new Command("drag","Тащить или нести",World,"T","field"),
             new Command("rotate","Повернуть предмет",World,"R","pack"),
-            new Command("quickMove","Быстрый перенос",World,"Ctrl+Mouse0","pack"),
+            new Command("quickMove","Быстрый перенос",World,"Ctrl+Mouse0","pack base"),
             new Command("highlight","Подсветка",World,"Shift","pack"),
             new Command("settings","Настройки",Windows,"F10",Sections+" hub lines modal menu"),
             new Command("inspect","Осмотр",World,"Mouse1","hub"),

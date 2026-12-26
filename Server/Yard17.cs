@@ -304,7 +304,8 @@ public static class Yard17
                 {
                     bool west=yard.Seed==West;
                     stop=HubStop.Near(west,player.X-yard.StartX,player.Y,yard.StartZ-player.Z);
-                    if(stop==0 || command.Id!=stop)return "Подойди к месту обслуживания.";
+                    if(stop==0 || command.Id!=stop || stop==HubStop.Power &&
+                        (world.Rules==null || world.Locker==null || !UI06Atlas.Member(player)))return "Подойди к месту обслуживания.";
                     var place=HubStop.At(stop,west);
                     double dx=yard.StartX+place.X-player.X,dz=yard.StartZ-place.Z-player.Z;
                     double d=Math.Sqrt(dx*dx+dz*dz);

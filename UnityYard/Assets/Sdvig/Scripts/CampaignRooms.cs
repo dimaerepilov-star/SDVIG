@@ -10,6 +10,12 @@ namespace Sdvig.Yard
         RenderTexture roomPicture;
         internal bool RoomReady=>roomPicture && roomPicture.IsCreated() && interior==null;
         const int Lounge=0,Warehouse=1,Medical=2,Journal=3;
+        CampaignData.Circuit08 RoomCircuit08()
+        {
+            if(state?.full08?.rooms==null || room==Journal)return null;
+            string key=room==Warehouse?"storage":room==Medical?"clinic":"workshop";
+            return System.Array.Find(state.full08.rooms,r=>r.key==key);
+        }
 
         void ReleaseRooms()
         {
@@ -19,12 +25,16 @@ namespace Sdvig.Yard
         }
         void UpdateRooms()
         {
-            if(page!=Page.Base || depot!=Depot.Overview || state==null || room==Journal)
+            if(page!=Page.Base || depot!=Depot.Overview || state==null || room==Journal || RoomCircuit08()?.on==false)
             {
                 if(roomPicture || interior!=null)ReleaseRooms();
                 return;
             }
-            bool lights=Project("lights"),shelves=Project("shelves"),clinic=Project("clinic"),lift=Project("lift");
+            bool powered=RoomCircuit08()!=null;
+            bool lights=powered || Project("lights");
+            bool shelves=powered?stock?.warehouseLevel>0:Project("shelves");
+            bool clinic=powered?state.early?.projects!=null && System.Array.Exists(state.early.projects,p=>p.key=="clinic" && p.level>0):Project("clinic");
+            bool lift=!powered && Project("lift");
             int version=room+4*state.baseLevel+(lights?32:0)+(shelves?64:0)+(clinic?128:0)+(lift?256:0);
             if(version!=roomVersion || !roomPicture || !roomPicture.IsCreated())
             {
@@ -58,8 +68,26 @@ namespace Sdvig.Yard
                 }
                 return;
             }
-            if(roomPicture && (roomVersion&3)==room && Time.frameCount>renderStart)
+            var circuit=RoomCircuit08();
+            if(circuit?.on==false)
+            {
+                Fill(674,236,716,404,Color.black);
+                Text(694,410,676,52,"В помещении нет света",21,Paper,Mid);
+            }
+            else if(roomPicture && (roomVersion&3)==room && Time.frameCount>renderStart)
                 GUI.DrawTexture(new Rect(674,236,716,404),roomPicture,ScaleMode.ScaleToFit,false);
+            if(circuit!=null)
+            {
+                string status=circuit.on?"Питание включено":"Питание отключено";
+                if(!circuit.on && !string.IsNullOrEmpty(circuit.reason))status+=" • "+circuit.reason;
+                Text(697,643,505,50,status,16,circuit.on?Mint:Hint);
+                if(Press(1223,650,151,36,"Проекты",false,true,15))
+                {
+                    Open07("projects");
+                    if(room==Medical)SelectProject07("clinic");
+                }
+                return;
+            }
             string key=room==Medical?"clinic":room==Warehouse?"shelves":"lights";
             bool built=Project(key);
             string description=room==Medical?(built?"Две аптечки на вылазку":"Нет запаса медикаментов"):

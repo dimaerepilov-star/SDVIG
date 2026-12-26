@@ -488,7 +488,11 @@ public class World
             p.LastTrip=new(zone,m.Goal,extract?"delivered":down?"down":"left",exit,extract?cargo:0,
                 amount-(extract?cargo:0),saved,extract?0:cargo-saved,parcel,sample,p.Rescues,(int)(p.TripTime+1e-8),m.Complete,ScrapInStorage:Locker!=null);
         }
-        if(zone>0 && Locker!=null)Salvage.Return(this,p,extract,down);
+        if(zone>0 && Locker!=null)
+        {
+            Locker.Early.ReturnFromRaid(this,p,Maps[zone],extract);
+            Salvage.Return(this,p,extract,down);
+        }
         if(zone>0 && p.LastTrip!=null)
         {
             p.LastTrip=p.LastTrip with {Contracts=p.RaidContracts,ContractPay=p.RaidContractPay};
@@ -506,7 +510,13 @@ public class World
         }
         if(died)p.RaidDeath=true;
         p.EntryFrom=0;
-        if(zone>0 && p.Body!=null)p.Body.Back(p);
+        if(zone>0 && p.Body!=null)
+        {
+            int bleeding=p.Body.Bleeding;
+            p.Body.Back(p);
+            for(int i=0;i<7;i++)
+                if(p.Body.Report![i]!=p.Body.Zones[i] || bleeding==i+1)p.RecordCare(this,i,p.Body.Report[i],"back");
+        }
         if(p.Body==null)p.Health=100;
         p.Dragging=0;p.Action=null;p.Kits=0;p.Parcel=false;p.DownTime=0;
         p.Zone = 0;
@@ -527,6 +537,11 @@ public class World
     void Successor(Player p)
     {
         // Keep the live connection and the raid exclusion, reset personal ownership.
+        Locker!.Early.Needs.RemoveAll(n=>n.Owner==p.Id);
+        Locker.Early.Orders.RemoveAll(o=>o.Owner==p.Id);
+        Locker.Early.Durability.Remove(p.Id);
+        Locker.Early.Last.Remove(p.Id);
+        Locker.Data05.Outputs.Remove(p.Id);
         p.Generation++;p.NeedsCharacter=true;
         p.Atlas06=new(){Left=p.Atlas06.Left,InvitedBy=p.Atlas06.InvitedBy};
         foreach(var q in Players.Values)q.Atlas06.Last.Remove(p.Id);
@@ -539,7 +554,7 @@ public class World
         p.Stash=[];p.Prepared=[];p.BagItem=p.VestItem=p.Helmet=p.Trophy=p.Standby=p.Pouch=null;
         p.Carriers=[Locker!.Create("jacket"),Locker.Create("rig"),Locker.Create("belt")];
         p.ReceivedClothes=true;p.Reserves=[];p.SortProfile="size";
-        p.Quick=new int[8];p.Studied.Clear();p.Pinned.Clear();p.TreatmentHistory.Clear();
+        p.Quick=new int[8];p.Studied.Clear();p.Pinned.Clear();p.TreatmentHistory.Clear();p.InjurySequence=0;
         p.ActiveSlot=1;p.StandbyLoan=false;p.LoanRounds=p.LoanSpecial=p.BroughtBack=0;
         p.Stats=Armory.Describe(p.Gear,true);p.Kit=Workshop.Describe(p.Pack);
         p.Health=100;p.Body=Body.Fresh(p);p.Energy=p.MaxEnergy;p.Shield=p.MaxShield;
@@ -613,6 +628,7 @@ public class World
             if(member.Relations is {} book)
             {
                 if(book.Restock())restock=true;
+                Locker?.Early.Dispatch(this,member);
                 if(Locker?.Trade.Assign(book) is {} arrival)
                 {
                     restock=true;
