@@ -79,12 +79,12 @@ namespace Sdvig.Yard
         byte[] report;
         void FeedbackMenu(float x,float y)
         {
-            Text(x,y+120,570,51,"Обратная связь",30,Paper);
-            Text(x,y+185,570,36,"Локальный приёмник 127.0.0.1 • порт",17,Subtle);
+            Text(x,y+120,570,51,"Обратная связь",30,EntryPalette.Text);
+            Text(x,y+185,570,36,"Локальный приёмник 127.0.0.1 • порт",17,EntryPalette.Secondary);
             feedbackPort=Entry(new Rect(x+435,y+180,135,44),"port",feedbackPort,5);
-            Text(x,y+240,570,36,"Сообщение без личных данных и кодов",17,Paper);
+            Text(x,y+240,570,36,"Сообщение без личных данных и кодов",17,EntryPalette.Text);
             feedbackText=Entry(new Rect(x,y+280,570,44),"feedback",feedbackText,500);
-            Text(x,y+344,570,36,"В архиве версии игры и клиента, тип и время ошибки.",16,Subtle);
+            Text(x,y+344,570,36,"В архиве версии игры и клиента, тип и время ошибки.",16,EntryPalette.Secondary);
             if(Button(new Rect(x,y+392,278,44),"Создать архив"))
             {
                 attachReport=false;

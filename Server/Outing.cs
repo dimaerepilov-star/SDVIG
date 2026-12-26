@@ -92,6 +92,7 @@ public record TripResult(int Sector,string Goal,string Outcome,string Exit,int C
 }
 public sealed class Work(string verb,int id,double seconds)
 {
+    [System.Text.Json.Serialization.JsonIgnore] public Command? InventoryCommand {get;init;}
     public string Verb { get; }=verb;
     public int Id { get; }=id;
     public int Item { get; init; }

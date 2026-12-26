@@ -12,7 +12,7 @@ namespace Sdvig.Yard
     {
 
         string LiftPassHint=>state.manual && Project("lift")?"Привод установлен. Войди в круг подъёмника в подвале. Пропуск не нужен.":
-            "У подъёмника в подвале нажми E. Пропуск спишется только после поездки.";
+            "У подъёмника в подвале нажми "+Bindings.Hint("extract")+". Пропуск спишется только после поездки.";
         void Details(bool home)
         {
             var item=Selected;
@@ -76,10 +76,10 @@ namespace Sdvig.Yard
                 else
                 {
                     if(Press(987,278,216,44,privateShelf?"Убрать в тайник":"Убрать на склад",true,true,16))Exchange("unpack",item.id);
-                    if(Press(1212,278,163,44,"R   Повернуть",false,type.w!=type.h,16))RotateFind();
+                    if(Press(1212,278,163,44,Bindings.Hint("rotate")+"   Повернуть",false,type.w!=type.h,16))RotateFind();
                     Text(987,350,377,38,"В рюкзаке на вылазку",19,Mint);
                     Para(987,406,377,143,item.key=="pass"?LiftPassHint:
-                        "Можно перетащить предмет в свободные ячейки. Чтобы вернуть его в выбранное хранилище, зажми Ctrl и нажми на предмет.",16);
+                        "Можно перетащить предмет в свободные ячейки. Чтобы вернуть его в выбранное хранилище, наведи курсор и нажми "+Bindings.Hint("quickMove")+".",16);
                     Para(987,584,377,130,state.manual?"После гибели твою сумку может вынести только напарник до конца текущего рейда.":"Если погибнешь, напарник сможет найти сумку на карте и вернуть вещи через любой выход.",16,Hint);
                 }
                 return;
@@ -125,7 +125,7 @@ namespace Sdvig.Yard
                 {
                     if(!build && Press(987,278,187,44,"Надеть",true,stock.secured!=item.id))Exchange("wear",item.id,fromBox:0);
                 }
-                else if(Press(987,278,187,44,"R    Повернуть",false,type.w!=type.h))RotateFind();
+                else if(Press(987,278,187,44,Bindings.Hint("rotate")+"    Повернуть",false,type.w!=type.h))RotateFind();
                 string drop=confirmDrop && item.key=="parcel"?"Подтвердить":
                     stock.deposit && item.key!="parcel" && item.key!="metal" && item.key!="aid"?
                     "Переложить":"Выложить";
@@ -181,7 +181,7 @@ namespace Sdvig.Yard
             {
                 "metal"=>"После эвакуации поступит на склад. Сохрани для производства или продай.",
                 "parcel"=>"Доставь груз через любой выход. Занимает квадрат из четырёх ячеек.",
-                "aid" when HasBody=>"Восстанавливает одну зону тела. Чтобы выбрать зону, открой состояние по I.",
+                "aid" when HasBody=>"Восстанавливает одну зону тела. Чтобы выбрать зону, открой состояние по "+Bindings.Hint("care")+".",
                 "bandage"=>"Для остановки кровотечения. При помощи напарнику бинт расходуется первым.",
                 "splint"=>"Нужна для восстановления тяжело повреждённой руки или ноги.",
                 "defib"=>"Возвращает одного напарника в строй. Повторный возврат этого игрока за ту же вылазку невозможен.",

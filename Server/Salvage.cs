@@ -72,6 +72,7 @@ public static partial class Salvage
         Patrol.Start(w,m);
         Visit(vault,m,w.Rules);
         var b=Pack(w,p,p.Kits,p.CarriesLoan,vault);
+        if(w.Rules!=null && m.Region!=0)UI05Storage.Depart(w,p);
         p.Prepared=[];
         if(w.Rules!=null)
             p.LoanRounds=p.CarriesLoan?Armory.Describe(LoadoutDraft.Free(),true).Magazine:0;
@@ -82,7 +83,8 @@ public static partial class Salvage
         p.BroughtBack=0;
         if(p.Trophy!=null)p.Energy=Math.Clamp(p.Trophy.Loaded,0,p.MaxAmmo)*Simulation.Cost;
     }
-    public static bool FitsPouch(Find item)=>!item.Issued && item.Owner==0 && item.Key is not ("metal" or "aid" or "parcel") && item.Width*item.Height<=2;
+    public static bool FitsPouch(Find item)=>!item.Issued && item.Owner==0 && item.Key is not ("metal" or "aid" or "parcel" or "pouch")
+        && !Clothing(item) && !Wearable(item) && item.Type.PackWidth==0 && item.Contents==null && item.Width*item.Height<=2;
 
     internal static Find Weapon(Locker vault,Sector map,Target target)
     {
@@ -93,12 +95,15 @@ public static partial class Salvage
         };
     }
 
-    internal static void SyncWeapon(World world,Sector map,Target t)
+    internal static void SyncWeapon(ExpeditionRules rules,Sector map,Target t)
     {
         if(t.HeldWeapon is not {} held || t.Rival is not {Account:not null} r)return;
         int loaded=Math.Clamp(r.Ammo,0,t.Appearance(map).Magazine);
         int special=Math.Clamp(r.Special,0,loaded);
-        int wear=Math.Min(held.Integrity,world.Rules!.Integrity(PatrolKit.Condition(map,t)));
+        // Legacy saves already keep the trophy penalty on the actor. For new
+        // modes preserve physical wear independently of the current loot choice.
+        int condition=PatrolKit.Condition(map,t);
+        int wear=Math.Min(held.Integrity,rules.Mode<0?rules.Integrity(condition):condition);
         if(held.Loaded!=loaded || held.Special!=special || held.Integrity!=wear)
             t.HeldWeapon=held with {Loaded=loaded,Special=special,Integrity=wear};
     }
@@ -108,8 +113,10 @@ public static partial class Salvage
         // A permanent character can only hand over an instance it still owns.
         if(t.Rival!.Account!=null)
         {
-            SyncWeapon(w,map,t);
-            return t.HeldWeapon;
+            var rules=w.Rules!;
+            SyncWeapon(rules,map,t);
+            if(t.HeldWeapon is not {} held)return null;
+            return rules.Mode<0?held:held with {Integrity=rules.Integrity(held.Integrity)};
         }
         int loaded=Math.Clamp(t.Rival.Ammo,0,t.Appearance(map).Magazine);
         return Weapon(w.Locker!,map,t) with {
@@ -143,8 +150,9 @@ public static partial class Salvage
         if(t.Hp<=0)SupplyRun.Recover(m,t,items);
         var random=new Random(unchecked(m.Seed*397+t.Id*151+71));
         bool Drop(int chance)=>w.Rules?.Roll(chance,random.Next(10_000))??true;
+        bool Gear(int chance)=>w.Rules?.Trophy(chance,random.Next(10_000))??true;
         int Wear()=>w.Rules?.Integrity(random.Next(18,86))??100;
-        if(Drop(t.Chief==null?64:100) && !t.Rival!.Surrendered && !t.Rival.WeaponLost && ReleasedWeapon(w,m,t) is {} loot)
+        if(Gear(t.Chief==null?64:100) && !t.Rival!.Surrendered && !t.Rival.WeaponLost && ReleasedWeapon(w,m,t) is {} loot)
             items.Add(loot);
         if(t.Hp<=0)t.HeldWeapon=null;
         if(w.Rules==null)items.Add(vault.Create("vest"));
@@ -159,24 +167,24 @@ public static partial class Salvage
             }
             if(t.Rival.Account==null)
             {
-                if(Drop(52))items.Add(Clothing(t.Cut!=0?t.Cut:random.Next(1,4)));
-                if(t.Hat>0 && Drop(52))items.Add(Clothing(t.Hat));
+                if(Gear(52))items.Add(Clothing(t.Cut!=0?t.Cut:random.Next(1,4)));
+                if(t.Hat>0 && Gear(52))items.Add(Clothing(t.Hat));
                 if(Drop(40))items.Add(vault.Create("bandage"));
                 if(Drop(16))items.Add(vault.Create("splint"));
             }
             if(t.Rival.Account is {} account)
             {
-                if(account.Coat is {} coat && Drop(52))items.Add(coat with {Integrity=w.Rules.Integrity(coat.Integrity)});
-                if(account.Helmet is {} helmet && Drop(52))items.Add(helmet with {Integrity=w.Rules.Integrity(helmet.Integrity)});
+                if(account.Coat is {} coat && Gear(52))items.Add(coat with {Integrity=w.Rules.Integrity(coat.Integrity)});
+                if(account.Helmet is {} helmet && Gear(52))items.Add(helmet with {Integrity=w.Rules.Integrity(helmet.Integrity)});
                 account.Coat=account.Helmet=null;
                 if(account.Pack is {} owned)
                 {
-                    if(Drop(35))items.Add(owned with {Integrity=w.Rules.Integrity(owned.Integrity)});
+                    if(Gear(35))items.Add(owned with {Integrity=w.Rules.Integrity(owned.Integrity)});
                     account.Pack=null;
                     t.PackSize=0;
                 }
             }
-            else if(t.PackSize!=0 && Drop(35))items.Add(vault.Create(t.PackSize==6?"bag30":"bag20") with {Integrity=Wear()});
+            else if(t.PackSize!=0 && Gear(35))items.Add(vault.Create(t.PackSize==6?"bag30":"bag20") with {Integrity=Wear()});
         }
         if(t.Rival.Account!=null)
         {

@@ -10,7 +10,7 @@ public static class Messages
     public static byte[] Hello(string token, Guid worldId, string? yard = null, bool campaign=false,bool modern=false) =>
         yard != null ? Pack(new { type = "hello", token, worldId, yard, outfits = true, supplies = true }) : Pack(new
     {
-        type = "hello", token, worldId, campaign, goods = campaign?Goods.List:null,
+        type = "hello", token, worldId, campaign, goods = campaign?Goods.List.Append(new Stock("unknown","Неизученная вещь",1,1)):null,
         packLimits = campaign?new[]{CarryLoad.Capacity(4),CarryLoad.Capacity(5),CarryLoad.Capacity(6)}:null,
         merchants=modern?Array.Empty<object>():campaign?(object)Career.Merchants:null, practice=campaign?Career.Skills:null, assignments=campaign && !modern?ShiftOrders.Book:null,
         recipes=campaign?Production.Recipes:null,offers=modern?Array.Empty<object>():campaign?(object)Production.Offers:null, modules = Workshop.Catalog, branches = campaign?CampaignRules.Branches:Progress.Branches,
@@ -45,20 +45,20 @@ public static class Messages
     public static byte[] State(World w, Player p) => w.InYard(p.Zone) ? Pack(new
     {
         type = "state",
-        me = w.Rules!=null?(object)new {p.Id,p.Name,p.Zone,p.Wallet}:new { p.Id, p.Name, p.Zone, p.Wallet, p.Outfit!.Credits, p.Outfit.JoinedOrder },
-        order=w.Rules==null?w.Courtyard!.Order:null, w.Balance, projects=w.Locker?.Projects,manual=w.Rules!=null,keepGear=w.Rules?.KeepGear==true,difficulty=w.Rules?.Difficulty??1,routes=Routes.Board(w,p),duty=ShiftDuty.Ticket(w),
-        team = w.Players.Values.Where(m => w.Online.Contains(m.Id)).Select(m => new { m.Id, m.Name, m.Zone })
+        me = w.Rules!=null?(object)new {p.Id,p.Name,p.Generation,p.NeedsCharacter,p.Zone,p.Wallet}:new { p.Id, p.Name, p.Zone, p.Wallet, p.Outfit!.Credits, p.Outfit.JoinedOrder },
+        order=w.Rules==null?w.Courtyard!.Order:null, w.Balance, projects=w.Locker?.Projects,w.Rules,manual=w.Rules!=null,keepGear=w.Rules?.KeepGear==true,difficulty=w.Rules?.Difficulty??1,routes=Routes.Board(w,p),duty=ShiftDuty.Ticket(w),
+        team = w.Players.Values.Where(m => w.Online.Contains(m.Id) && (m==p || UI06Atlas.Group(p,m))).Select(m => new { m.Id, m.Name, m.Zone })
     }) : Pack(new
     {
         type = "state",
-        me = new { p.Id, p.Name, p.Zone, p.HubDesk, gear=Worn(p),title=p.Trophy?.Title, p.Stats, pack=p.DemoPack??p.Pack, p.Kit, p.Accepted, p.Progress, p.Delivered, p.Wallet,
+        me = new { p.Id, p.Name,p.Generation,p.NeedsCharacter, p.Zone, p.HubDesk, gear=Worn(p),title=p.Trophy?.Title, p.Stats, pack=p.DemoPack??p.Pack, p.Kit, p.Accepted, p.Progress, p.Delivered, p.Wallet,
             offlinePayments=p.Zone==0?p.OfflinePayments:null,
             districtRewards=DistrictJobs.Rewards(p),
             cases=p.Zone==0?p.Stash.Where(i=>i.Contents!=null).Select(i=>new {i.Id,i.Key,items=i.Contents!.Select(t=>new {t.Id,t.Key,t.Row,t.Col,t.Qty,t.Turned})}):null,
             body=p.Body?.View(),fee=p.Body?.Fee,report=p.Body?.Report,lastState=p.Body?.LastState,
                 p.MaxAmmo, p.ReloadTime, p.MaxShield, p.MaxRepairs, p.Speed, p.LastTrip, outfit=Outfit(w,p), p.BroughtBack, p.PackWidth, p.ProtectedCargo,
             ranks = Progress.Branches.SelectMany(b=>b.Skills).Select(t=>new { t.Key, level=p.Progress.Rank(t.Key) }) },
-        manual=w.Rules!=null,keepGear=w.Rules?.KeepGear==true,difficulty=w.Rules?.Difficulty??1,routes=Routes.Board(w,p),
+        w.Rules,manual=w.Rules!=null,keepGear=w.Rules?.KeepGear==true,difficulty=w.Rules?.Difficulty??1,routes=Routes.Board(w,p),
         clinic=p.Zone==0 && w.Rules!=null?w.Locker?.Clinic.View(w):null,
         making=p.Making is {} batch?new {batch.Key,batch.Qty,left=(batch.Due-w.ShiftTicks)*Simulation.Step}:null,
         factions=Factions.Board(p,w.Locker,PatrolOutfitter.For(w)),contacts=w.Rules!=null?[]:w.Locker==null?null:p.Career.Contacts, totals=w.Locker==null?null:p.Career.Totals,
@@ -74,8 +74,9 @@ public static class Messages
         fittings = p.Zone == 0 ? Armory.Options(w,p) : null,
         settlementBriefing=p.Zone==0?SettlementCampaign.Briefing(w):null,
         w.Library, w.Log, w.Balance, w.BaseLevel, w.UpgradeCost, w.Research, projects=w.Locker?.Projects, orderList=Production.Shopping(w),
-        team = w.Players.Values.Where(m => w.Online.Contains(m.Id)).Select(m => new { m.Id, m.Name, m.Zone, gear=Worn(m), m.Pack, m.Accepted, m.Stats.Model, m.ReloadTime, outfit=Outfit(w,m),packWidth=w.Rules==null?0:m.PackWidth, armored=m.VestItem!=null || m.Body!=null,cut=m.VestItem?.Type.Cut??0,helmet=m.Helmet?.Type.Cut??0, pouch=m.Pouch!=null }),
-        missions = w.Jobs!=null?DistrictJobs.Board(w,p):w.Maps.Values.Where(m => m.Id > 0 && m.Region==0 && !m.Complete).OrderBy(m => m.Goal).Select(m => new
+        team = w.Players.Values.Where(m => w.Online.Contains(m.Id) && (m==p || UI06Atlas.Group(p,m))).Select(m => new { m.Id, m.Name, m.Zone, gear=Worn(m), m.Pack, m.Accepted, m.Stats.Model, m.ReloadTime, outfit=Outfit(w,m),packWidth=w.Rules==null?0:m.PackWidth, armored=m.VestItem!=null || m.Body!=null,cut=m.VestItem?.Type.Cut??0,helmet=m.Helmet?.Type.Cut??0, pouch=m.Pouch!=null,
+            clothes=m.Carriers.Select(c=>new {c.Key,c.Integrity,c.Dirt,c.Wet}) }),
+        missions = w.Jobs!=null?UI06Atlas.Member(p)?DistrictJobs.Board(w,p):Array.Empty<object>():w.Maps.Values.Where(m => m.Id > 0 && m.Region==0 && !m.Complete).OrderBy(m => m.Goal).Select(m => new
         {
             m.Id, m.Seed, m.Theme, m.Goal, m.Required, m.Reward,participated=m.Contributors.Contains(p.Id),exitBonus=m.ExitBonus.GetValueOrDefault(p.Id), m.Count, m.Blocks, m.Supported,
             m.Width, m.Depth, m.StartX, m.StartZ, m.Bays, m.Passages, m.District, exits=w.Rules!=null?m.Exits:null,
@@ -89,8 +90,8 @@ public static class Messages
     public static byte[] Telemetry(World w) => Pack(new
     {
         type = "crew",
-        active = w.Players.Values.Where(m => m.Zone > 0 && w.Online.Contains(m.Id)).Select(p =>
-            new { p.Id, p.Zone, x = Q(p.X), y = Q(p.Y), z = Q(p.Z), shield = (int)Math.Ceiling(p.Shield), p.MaxShield, p.Ammo, p.MaxAmmo, p.Cargo, p.Health, p.Down, p.Parcel })
+        active = w.Players.Values.Where(m => m.Zone > 0 && w.Online.Contains(m.Id) && UI06Atlas.Member(m)).Select(p =>
+            w.Rules!=null ? (object)new {p.Id,p.Zone,p.Down} : new { p.Id, p.Zone, x = Q(p.X), y = Q(p.Y), z = Q(p.Z), shield = (int)Math.Ceiling(p.Shield), p.MaxShield, p.Ammo, p.MaxAmmo, p.Cargo, p.Health, p.Down, p.Parcel })
     });
 
     public static byte[] Scene(Sector m, Player p,bool automatic=false) => Pack(new

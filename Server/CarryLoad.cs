@@ -24,7 +24,8 @@ public readonly record struct CarryLoad(int Gear,int Backpack,int Vest,int Pouch
         foreach(var part in parts)grams+=Unit(Goods.ByKey[part.Kind]);
         return grams;
     }
-    public static int Weigh(Find item)=>item.Parts is {} parts?Parts(parts):Unit(item.Type)*item.Qty;
+    public static int Weigh(Find item)=>(item.Parts is {} parts?Parts(parts):Unit(item.Type)*item.Qty)
+        +(item.Contents?.Sum(Weigh)??0);
 
     // The basic pack fills the slot for both actors. NPC deliveries are held
     // separately from the ammunition used by the weapon controller.
@@ -46,7 +47,7 @@ public readonly record struct CarryLoad(int Gear,int Backpack,int Vest,int Pouch
     {
         int backpack=Pack(p.PackWidth);
         foreach(var component in p.Pack)if(component.Kind!="core")backpack+=220;
-        int packed=0;
+        int packed=p.Carriers.Sum(Weigh);
         if((preview??p.Grid) is {} contents)foreach(var item in contents.Items)packed+=Weigh(item);
         int standby=p.Standby!=null?Weigh(p.Standby):p.StandbyLoan?Unit(Goods.ByKey["shift"]):0;
         return new(Parts(p.Gear)+standby,backpack,Wardrobe.MassOn(p),

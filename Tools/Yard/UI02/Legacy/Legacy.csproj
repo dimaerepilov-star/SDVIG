@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><OutputType>Exe</OutputType><NuGetAudit>false</NuGetAudit></PropertyGroup>
+ <ItemGroup><Reference Include="Sdvig"><HintPath>$(GameServer)/Sdvig.dll</HintPath></Reference><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup>
+</Project>

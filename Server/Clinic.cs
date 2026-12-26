@@ -37,6 +37,7 @@ public sealed class Clinic
     {
         var locker=w.Locker!;
         if(w.Rules==null || p.Zone!=0)return "Только на базе кампании.";
+        if((verb=="clinicFund" && a.Code!="rubles" || verb=="clinicTreat") && !UI05Storage.Allowed(locker,p,4))return "Нет права производства.";
         if(verb=="clinicSelf")
         {
             if(a.Box!=-1 || p.Body is not {} body || a.Slot is <0 or >6)return "Выберите зону травмы.";
@@ -86,17 +87,13 @@ public sealed class Clinic
                 return null;
             case "clinicCancel":
                 if(Paid==0 && Materials.Count==0)return "Взносов нет.";
-                var before=locker.Items.ToArray();
                 int next=locker.Next;
                 foreach(var (key,count) in Materials)
                     for(int left=count;left>0;)
                     {
                         int n=Math.Min(left,Goods.ByKey[key].Cap);
-                        if(!BaseStorage.TryDeposit(locker,p,new Find(next++,key,n),true))
-                        {
-                            locker.Items.Clear();locker.Items.AddRange(before);
-                            return "Освободите место для возврата материалов.";
-                        }
+                        var refund=new Find(next++,key,n);
+                        if(!BaseStorage.TryDeposit(locker,p,refund,true))UI05Storage.Issue(w,0,refund,"Медпункт");
                         left-=n;
                     }
                 locker.Next=next;w.Balance+=Paid;

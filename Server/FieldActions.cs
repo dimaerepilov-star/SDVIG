@@ -6,7 +6,7 @@ public static class FieldActions
 {
     const int RescueWindow=24;
     static Player? Friend(World w,Sector m,Player p,int who=0) =>
-        w.Players.Values.FirstOrDefault(q=>q!=p && q.Zone==m.Id && q.Down && (who==0||who==q.Id) &&
+        w.Players.Values.FirstOrDefault(q=>q!=p && UI06Atlas.Group(p,q) && q.Zone==m.Id && q.Down && (who==0||who==q.Id) &&
             w.Online.Contains(q.Id) && Outing.Near(p,m,q.X,q.Y,q.Z,2.4));
 
     public static FieldPrompt? Prompt(World w,Sector m,Player p)
@@ -127,7 +127,7 @@ public static class FieldActions
         if(p.Health!=0)return;
         p.Stop();
         p.DownTime=RescueWindow;
-        foreach(var q in w.Players.Values.Where(q=>q!=p && q.Zone==m.Id && w.Online.Contains(q.Id)))
+        foreach(var q in w.Players.Values.Where(q=>q!=p && UI06Atlas.Group(p,q) && q.Zone==m.Id && w.Online.Contains(q.Id)))
             w.Notices.Add(new(q.Id,$"{p.Name} нужна помощь. Подойдите и нажмите F.","bad"));
     }
 
@@ -153,6 +153,7 @@ public static class FieldActions
     {
         var o=m.Outing;
         return a.Verb switch{
+            "inventory"=>!p.Down && !p.Keys.Run && a.InventoryCommand?.Rev==p.BagRevision,
             "exit"=>!p.Down && (w.Rules==null || CanLeave(p)) && Outing.ExitAt(p,m,w.Rules!=null)==a.Id &&
                 (a.Id!=3 || w.Locker?.Projects.Contains("lift")==true || p.Grid?.Total("pass")>0),
             "heal"=>p.Kits>0 && p.Health<100 && (p.Down||!p.Keys.Run) &&
@@ -170,6 +171,7 @@ public static class FieldActions
     {
         if(p.Zone!=m.Id||m.Id<=0)return;
         p.TripTime+=Simulation.Step;
+        Salvage.RefreshPartner(w,p);
         if(p.Dragging!=0)FieldCare.Move(w,m,p);
         if(p.Body?.Advance(w,p)==true)return;
         if(p.Body==null && p.Down && (p.DownTime-=Simulation.Step)<=1e-8)
@@ -181,7 +183,8 @@ public static class FieldActions
         {
             int exit=Outing.ExitAt(p,m,true);
             // Spending a single-use pass still needs the player's explicit choice.
-            if(exit!=0 && (exit!=3 || w.Locker?.Projects.Contains("lift")==true))
+            if(exit==0)p.ConfirmExit=false;
+            if(exit!=0 && !p.ConfirmExit && (exit!=3 || w.Locker?.Projects.Contains("lift")==true))
                 p.Action=new("exit",exit,exit==3?1.5:3);
         }
         if(p.Action is not {} a)return;
@@ -194,6 +197,9 @@ public static class FieldActions
         p.Action=null;
         switch(a.Verb)
         {
+            case "inventory":
+                if(Salvage.FinishInventory(w,p,a.InventoryCommand!) is {} error)w.Notices.Add(new(p.Id,error));
+                return;
             case "exit":
                 if(a.Id==3 && w.Locker?.Projects.Contains("lift")!=true)p.Grid!.Consume("pass");
                 FieldCare.EvacuatePartner(w,m,p);

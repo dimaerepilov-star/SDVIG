@@ -71,6 +71,7 @@ public sealed class Body
     {
         if(p.Body is not {} body || p.Down || p.Zone<=0 || zone is <0 or >6 || power<=0)return;
         body.Zones[zone]=Math.Max(0,body.Zones[zone]-power*2);
+        p.SearchVersion++;
         p.Health=Math.Max(0,p.Health-power);
         body.Ward=zone+1;
         if(bleed && body.Bleeding==0)body.Bleeding=zone+1;
@@ -138,11 +139,12 @@ public sealed class Body
         return false;
     }
 
+    internal static int Restoration(string key)=>key switch{"bandage"=>8,"splint"=>55,_=>34};
     public void Apply(Player p,int area,string key)
     {
         if(area==Bleeding-1 && key!="splint"){Bleeding=0;Loss=0;}
         int previous=Zones[area];
-        int increase=key switch{"bandage"=>8,"splint"=>55,_=>34};
+        int increase=Restoration(key);
         int next=Math.Min(100,previous+increase);
         Zones[area]=next;
         p.Health=Math.Min(100,p.Health+Math.Max(1,(next-previous+1)/2));

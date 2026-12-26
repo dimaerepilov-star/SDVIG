@@ -80,7 +80,7 @@ public static class DistrictJobs
     public static object Board(World w,Player p)=>w.Jobs!.Select(j=>new
     {
         j.Id,j.Goal,j.Region,j.Required,j.Reward,j.Count,participated=j.Contributors.Contains(p.Id),
-        members=w.Players.Values.Count(q=>q.Accepted.Contains(j.Id))
+        members=w.Players.Values.Count(q=>UI06Atlas.Group(p,q) && q.Accepted.Contains(j.Id))
     });
 
     // Stamp at generation only. Depositing an item from home never gives it an origin.
@@ -100,21 +100,25 @@ public static class DistrictJobs
         }
     }
 
+    internal static bool Eligible(Find t,DistrictJob j)=>t.Key==j.Goal && t.Origin==j.Region &&
+        !t.Issued && !t.Brought && t.Owner==0 && t.Integrity>0;
+
     public static void Evacuated(World w,Player p,int region)
     {
-        if(w.Jobs==null || p.Grid==null || !Routes.Known(region))return;
+        if(!UI06Atlas.Member(p) || w.Jobs==null || p.Grid==null || !Routes.Known(region))return;
         for(int i=0;i<w.Jobs.Length;i++)
         {
             var j=w.Jobs[i];
             if(!p.Accepted.Contains(j.Id))continue;
-            int delivered=p.Grid.Items.Where(t=>t.Key==j.Goal && t.Origin==j.Region &&
-                !t.Issued && !t.Brought && t.Owner==0).Sum(t=>t.Qty);
+            int delivered=p.Grid.Items.Where(t=>Eligible(t,j)).Sum(t=>t.Qty);
             if(delivered==0)continue;
             j.Count=Math.Min(j.Required,j.Count+delivered);
             j.Contributors.Add(p.Id);
             w.Changed=true;
             if(j.Count<j.Required)continue;
             var participants=w.Players.Values.Where(q=>q.Accepted.Contains(j.Id)).Select(q=>q.Id).ToHashSet();
+            foreach(var member in w.Players.Values.Where(q=>participants.Contains(q.Id)))
+                UI06Atlas.Record(w,member,"history",Goods.ByKey[j.Goal].Name,"Сдано "+j.Required+" · "+Rubles.Gain(j.Reward),"Общий контракт","Завершено");
             w.RewardContract(j.Id,Previous[Array.IndexOf(Items,j.Goal)],j.Reward,participants);
             if(j is {Goal:"cloth",Region:SettlementCampaign.Region})
                 foreach(var member in w.Players.Values.Where(q=>participants.Contains(q.Id)))

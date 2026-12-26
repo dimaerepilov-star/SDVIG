@@ -35,7 +35,7 @@ namespace Sdvig.Yard
                 Fill(216,y+68,2,8,Paper);
             }
             if(Press(52,607,330,45,"Общий склад",false,true,16)){Open(Window.Pack);SelectShelf(false);}
-            if(Press(52,663,330,45,merchant==3?"Медпункт    I":"Личный тайник",false,true,16))
+            if(Press(52,663,330,45,merchant==3?"Медпункт    "+Bindings.Hint("care"):"Личный тайник",false,true,16))
             {
                 if(merchant==3)Open(Window.Care);
                 else{Open(Window.Pack);SelectShelf(true);}

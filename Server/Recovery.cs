@@ -10,7 +10,8 @@ public static partial class Salvage
     {
         if(lost.Count==0)return;
         var m=w.Maps[p.Zone];
-        if(notify && w.Rules!=null && !RaidSites.Occupied(w,m,p))return;
+        if(notify && w.Rules!=null && !RaidSites.Occupied(w,m,p) &&
+            (m.Region==0 || w.Locker!.Data05.Pending.Count==0))return;
         if(notify && m.Complete && !w.Players.Values.Any(q=>q!=p && q.Zone==m.Id))return;
         var caches=m.Caches??=[];
         int Owner(Find i)=>i.Owner==0?p.Id:i.Owner;
@@ -70,7 +71,11 @@ public static partial class Salvage
         {
             // The same cells are shown on return. Only the player decides which storage
             // gets these items. Issued aid, parcel, scrap and sealed returns settle separately.
-            p.Prepared=kept.Where(i=>i.Owner==0).Select(i=>i with {Brought=false,FieldFind=false,Origin=0}).ToList();
+            p.Prepared=kept.Where(i=>i.Owner==0).Select(EndTripFlags).ToList();
+            p.Carriers=p.Carriers.Select(EndTripFlags).ToList();
+            if(p.BagItem!=null)p.BagItem=EndTripFlags(p.BagItem);
+            p.Quick=p.AccessibleQuick();
+            p.OpenBag=p.PartnerId=0;p.Examined=false;
         }
         else
         {
@@ -84,8 +89,7 @@ public static partial class Salvage
                 foreach(var item in group)Locker.Deposit(owner.Stash,item with {Owner=0});
             else
             {
-                if(!w.Locker!.Returns.TryGetValue(owner.Id,out var waiting))w.Locker.Returns[owner.Id]=waiting=[];
-                foreach(var item in group)waiting.Add(item.Loose() with {Owner=0,Origin=0});
+                foreach(var item in group)UI05Storage.Returned(w,owner.Id,EndTripFlags(item.Loose()) with {Owner=0});
             }
             if(owner.Zone==0)owner.BagRevision++;
             w.Report($"{p.Name} доставил вещи в тайник игрока {owner.Name} · {group.Count()}.");
@@ -123,6 +127,7 @@ public static partial class Salvage
             if(down && w.Rules?.KeepGear!=true)
             {
                 FieldPacks.Lose(p,lost);
+                lost.AddRange(p.Carriers);p.Carriers.Clear();p.Quick=new int[8];
                 if(w.Rules==null)
                 {
                     Unwear(p,false,lost);
@@ -132,6 +137,7 @@ public static partial class Salvage
                 if(p.Pouch!=null){lost.Add(p.Pouch);p.Pouch=null;}
             }
             // Count lost rewards in the trip, but do not put them into a transferable cache.
+            if(w.Rules!=null && w.Maps[p.Zone].Region!=0)UI05Storage.Lost(w,lost);
             LeaveBag(w,p,lost.Where(i=>i.RewardOwner==0).ToList());
         }
         if(p.LastTrip!=null)p.LastTrip=p.LastTrip with {

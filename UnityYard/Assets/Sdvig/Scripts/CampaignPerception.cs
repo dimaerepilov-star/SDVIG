@@ -107,19 +107,19 @@ namespace Sdvig.Yard
             var fg=new Color(.94f,.94f,.87f,Mathf.SmoothStep(0,1,(dimming-.62f)/.38f));
             Text(260,608,920,42,body.state==2?"Нет пульса":"Без сознания",25,fg,Mid);
             Text(235,654,970,30,label,17,Color.Lerp(Color.clear,friend!=null?Mint:body.bleeding>0?Salmon:Hint,fg.a),Mid);
-            Text(350,738,740,30,"E     Завершить вылазку без эвакуации",15,Color.Lerp(Color.clear,Hint,fg.a),Mid);
+            Text(350,738,740,30,Bindings.Hint("extract")+"     Завершить вылазку без эвакуации",15,Color.Lerp(Color.clear,Hint,fg.a),Mid);
         }
 
         void CareHints()
         {
-            if(player.dragging!=0){Banner(510,"T    Отпустить напарника",Amber);return;}
+            if(player.dragging!=0){Banner(510,Bindings.Hint("drag")+"    Отпустить напарника",Amber);return;}
             if(player.prompt?.verb is "assist" or "stabilize" or "revive")
             {
                 var member=Array.Find(frame.players,a=>a.id==player.prompt.id);
                 if(member?.body?.zones?.Length==7)
                 {
                     bool canCarry=member.body.state==1;
-                    Banner(515,"I    Осмотреть"+(canCarry?"       T    Перенести":""),Paper);
+                    Banner(515,Bindings.Hint("care")+"    Осмотреть"+(canCarry?"       "+Bindings.Hint("drag")+"    Перенести":""),Paper);
                 }
             }
         }

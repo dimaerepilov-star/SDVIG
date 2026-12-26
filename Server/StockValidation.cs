@@ -9,28 +9,54 @@ public static partial class Salvage
         var bag=home?Preview(w,p):p.Grid;
         // Evaluate just the items this recipient can see. An unopened compartment or
         // a partner's stash must not appear even indirectly in compatibility highlights.
-        IEnumerable<Find> available=home?w.Locker!.Items:bin?.Items.Take(bin.Visible)??[];
+        bool observing=!p.SectionSearch || bin!=null && bin==p.Inspecting && bin.LidOpen;
+        IEnumerable<Find> available=home && !UI06Atlas.Member(p)?[]:home && w.Rules!=null?BaseStorage.Layout(w.Locker!.Items,UI05Storage.Rows(w.Locker!)):home?w.Locker!.Items:observing?bin?.Items.Take(bin.Visible)??[]:[];
+        var preview=p.PackRemainder!=null && p.PreviewRevision==p.BagRevision &&
+            bin?.Id==p.PreviewBox && bin.Revision==p.PreviewVersion
+            ?available.FirstOrDefault(i=>i.Id==p.PackPreviewItem):null;
         var candidates=available.Concat(bag?.Items??[]).Concat(home?p.Stash:[])
-            .Where(item=>item.Type.Slot>0 && item.Owner==0).ToArray();
+            .Where(item=>item.Type.Slot>0 && item.Owner==0 && Known(p,item)).ToArray();
         var stacks=available.Concat(bag?.Items??[]).Concat(home?p.Stash:[])
             .Where(i=>i.Owner==0 && GameCatalog.Ammo(i.Key)).ToArray();
         int[] Links(Part[] current)=>candidates.Where(item=>!LoadoutDraft.Issued(current) && Replacement(w,current,item,out _,out _)==null)
             .Concat(stacks.Where(item=>w.Rules==null || FieldSupply.Matches(current,item) && (!item.Issued || LoadoutDraft.Issued(current))))
             .Select(item=>item.Id).ToArray();
-        object View(Find item)=>new{links=item.Assembly?Links(item.Parts!):null,item.Id,item.Key,item.Integrity,item.Ceiling,item.Trips,item.Title,item.Source,service=Wardrobe.Fee(item,w.BaseLevel),item.Brought,item.Origin,price=Goods.LocalBuyback(item),item.Qty,item.Col,item.Row,item.Turned,parts=Messages.Worn(item.Parts,item.Integrity),item.Loaded,item.Special,item.Feed,item.Platform,item.Stored,item.Issued,
+        object View(Find item)
+        {
+            // Report the interval implied by the rounded valuation, without exposing
+            // a more precise quote for an unidentified object.
+            int price=Goods.LocalBuyback(item);
+            int estimate=(price+5000)/10000*10000;
+            int estimateMin=Math.Max(0,estimate-5000),estimateMax=estimate+4999;
+            return !Known(p,item)?(object)new{known=false,item.Id,key="unknown",item.Width,item.Height,item.Type.Shape,item.Type.Tint,item.Col,item.Row,item.Turned,item.Qty,grams=CarryLoad.Weigh(item),
+            appearance=item.Key switch {"relayUnit"=>1,"powerCell"=>2,"lampUnit"=>3,"airFilter"=>4,_=>0},
+            estimate,estimateMin,estimateMax}:
+            new{known=true,storageValue=home?UI05Storage.Value(p,item):0,
+            construction=home && UI05Storage.Need(w,item,true),crafting=home && UI05Storage.Need(w,item,false),
+            caliber=GameCatalog.Ammo(item.Key)?item.Key:item.Assembly?GameCatalog.Family(item.Parts!):"",estimate,estimateMin,estimateMax,item.Width,item.Height,item.Type.Shape,item.Dirt,item.Wet,children=item.Owner==0 && (home && StashCases.For(item.Key)!=null || Carrier(item) || item.Type.PackWidth>0 && (home || p.OpenBag==item.Id))?item.Contents?.Select(View):null,
+            links=item.Assembly?Links(item.Parts!):null,item.Id,item.Key,item.Integrity,item.Ceiling,item.Trips,item.Title,item.Source,service=Wardrobe.Fee(item,w.BaseLevel),item.Brought,item.Origin,price=Goods.LocalBuyback(item),item.Qty,item.Col,item.Row,item.Turned,parts=Messages.Worn(item.Parts,item.Integrity),item.Loaded,item.Special,item.Feed,item.Platform,item.Stored,item.Issued,
             profile=item.Assembly && Armory.Validate(item.Parts!,w.Research)==null?Armory.Describe(item.Parts!,true):null,
             returnTo=item.Owner==0?"":w.Players.Values.Single(q=>q.Id==item.Owner).Name,grams=CarryLoad.Weigh(item)};
+        }
         var active=InSlot(p,p.ActiveSlot);
         return Messages.Pack(new{
             type="stock",p.Zone,equippedLinks=Links(p.Gear),rev=p.BagRevision,ver=home?w.Locker!.Revision:bin?.Revision??0,
             box=bin?.Id??0,risk=bin?.Risk??0,title=home?"Общий склад":bin?.Title??"",width=p.PackWidth,
             height=p.PackWidth==6?5:4,bag=(bag?.Items??[]).Select(View),
+            slots=Slots(p),quick=p.AccessibleQuick(),p.Pinned,p.TreatmentHistory,carriers=p.Carriers.Select(View),
+            partner=PartnerView(w,p),p.SortProfile,p.Reserves,treatments=FieldCare.Treatments(p),secureItem=p.Pouch==null?null:View(p.Pouch),
+            sorted=p.PreviewRevision==p.BagRevision?p.Sorted?.Select(View):null,
+            packRemainder=preview!=null?p.PackRemainder:null,packPreviewItem=preview?.Id??0,
+            packOccupancy=preview?.Contents?.Sum(i=>i.Width*i.Height)??0,
             stashLevel=home?w.Locker!.StashLevels.GetValueOrDefault(p.Id):0,
             warehouseLevel=home?w.Locker!.WarehouseLevel:0,
+            coop=w.Rules!=null?UI05Coop.View(w,p):null,
+            storage=home && w.Rules!=null?UI05Storage.View(w,p):null,
+            commonReturns=home?w.Locker!.Data05.Common.Where(_=>UI06Atlas.Member(p)).Select(View):null,
             returns=home && w.Locker!.Returns.TryGetValue(p.Id,out var waiting)?waiting.Select(View):null,
             personal=(home && w.Rules!=null?BaseStorage.Layout(p.Stash,10+2*w.Locker!.StashLevels.GetValueOrDefault(p.Id)):home?p.Stash:[]).Select(View),
-            items=available.Select(View),
-            deposit=bin!=null && bin.Kind is not ("loose" or "lost" or "airdrop"),hidden=bin?.Hidden??0,searching=p.SearchBox!=0 && p.SearchBox==bin?.Id,
+            items=available.Select(View),search=SearchView(w,p,bin),
+            deposit=observing && bin!=null && bin.Kind is not ("loose" or "lost" or "airdrop"),hidden=observing?bin?.Hidden??0:0,searching=observing && p.SearchBox!=0 && p.SearchBox==bin?.Id,
             load=CarryLoad.Of(p,bag),
             pouch=p.Pouch?.Id??0,secured=p.Grid?.Secured??0,
             p.ActiveSlot,p.StandbyLoan,standby=p.Standby==null?null:View(p.Standby),
@@ -65,9 +91,21 @@ public static partial class Salvage
         {
             if(value==null || value.Key==null || !Goods.ByKey.TryGetValue(value.Key,out var def))
                 throw new InvalidDataException("Неизвестный предмет на складе.");
-            StashCases.Validate(w,value,entry=>Item(entry,rewardOwner:rewardOwner));
-            Require(value.Key is not ("shift" or "bag16") && (def.PackWidth==0 || w.Rules!=null) && value.Id>0 && value.Id<locker.Next && seen.Add(value.Id) && value.Qty>=1 && value.Qty<=def.Cap);
+            Require(value.Key!="shift" && (def.PackWidth==0 || w.Rules!=null) && value.Id>0 && value.Id<locker.Next && seen.Add(value.Id) && value.Qty>=1 && value.Qty<=def.Cap);
+            if((Carrier(value) || def.PackWidth>0) && value.Contents!=null)
+            {
+                var grid=ContainerGrid(value);
+                Require(grid.Items.Count<=grid.Width*grid.Height && grid.Items.All(i=>i!=null));
+                foreach(var child in grid.Items)
+                {
+                    Item(child,field,rewardOwner:rewardOwner);
+                    Require(child.Owner==0 && child.RewardOwner==0 && grid.Fits(child,child.Id) && (!Carrier(value) || child.Type.PackWidth==0) &&
+                        (def.PackWidth==0 || child.Contents?.Any(c=>c.Type.PackWidth>0)!=true));
+                }
+            }
+            else StashCases.Validate(w,value,entry=>Item(entry,rewardOwner:rewardOwner));
             Require(value.Origin==0 || Routes.Known(value.Origin));
+            Require(value.Dirt is >=0 and <=100 && value.Wet is >=0 and <=100);
             Require(value.RewardOwner==0 || w.Rules!=null && value.RewardOwner==rewardOwner &&
                 value.Key is ("aid" or "bandage") && value.Owner==0 && !value.Issued && value.Origin==0);
             if(value.Purchase is {} receipt)
@@ -141,6 +179,8 @@ public static partial class Salvage
             Require(w.Players.Values.Any(p=>p.Id==entry.Key));
             Collection(entry.Value);
         }
+        Collection(locker.Data05.Common);
+        Collection(locker.Data05.VehicleCargo);
         Collection(locker.Items);
         if(locker.Trade is not {Inbound:{},Ties:{Length:6}} trade ||
             trade.Ties.Any(value=>value is <-100 or >100))throw new InvalidDataException("Сохранение поставок повреждено.");
@@ -163,17 +203,24 @@ public static partial class Salvage
             Require(p.PackWidth is >=4 and <=6 && (p.Grid==null)==(p.Zone<=0));
             Collection(p.Stash,rewardOwner:p.Id);
             Collection(p.Prepared,rewardOwner:p.Id);
+            Collection(p.Carriers,p.Zone>0,rewardOwner:p.Id);
+            Require(p.Quick is {Length:8} && p.Carriers.All(Clothing) && p.Carriers.DistinctBy(Layer).Count()==p.Carriers.Count);
+            Require(p.Reserves is {Count:<=30} && p.Reserves.All(r=>r!=null && r.Valid &&
+                p.Reserves.Count(other=>other!=null && other.Covers(r.Col,r.Row,r.Width,r.Height))==1));
+            Require(p.Quick.Where(id=>id!=0).Distinct().Count()==p.Quick.Count(id=>id!=0) &&
+                p.Quick.All(id=>id==0 || p.ReadyItems().Any(i=>i.Id==id && i.Owner==0)));
             var ready=new Backpack{Width=p.PackWidth,Items=p.Prepared};
             Require(p.Prepared.All(i=>i.Key is not ("metal" or "parcel") && ready.Fits(i,i.Id)) &&
                 (w.Rules!=null || ready.Remaining("aid")>=1) && (p.Grid==null || p.Prepared.Count==0));
             if(p.Grid is {} b)
             {
+                b.Reserves=p.Reserves;
                 Collection(b.Items,true,rewardOwner:p.Id);
                 Require(b.Secured==0 || p.Pouch!=null && b.Items.Any(i=>i.Id==b.Secured && FitsPouch(i)));
                 Require(b.Width==p.PackWidth && b.Items.All(i=>b.Fits(i,i.Id)) && b.Total("aid")==p.Kits &&
                     b.Total("metal")==p.Cargo && b.Total("parcel")== (p.Parcel?1:0));
             }
-            if(p.BagItem!=null)Item(p.BagItem);
+            if(p.BagItem!=null){Item(p.BagItem);Require(p.BagItem.Contents is not {Count:>0});}
             Require(w.Rules==null?p.BagItem==null:p.PackWidth==(p.BagItem?.Type.PackWidth??FieldPacks.Basic));
             if(p.Pouch!=null){Item(p.Pouch);Require(p.Pouch.Key=="pouch");}
             Require(ReadySlot(p.ActiveSlot) && p.LoanRounds>=0 && p.LoanSpecial is >=0 and <=12 &&

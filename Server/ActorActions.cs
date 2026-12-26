@@ -31,7 +31,7 @@ public static class ActorActions
         return true;
     }
 
-    public static Pickup Take(Backpack bag,Cache source,int revision,int? itemId,bool hasParcel,bool campaign)
+    public static Pickup Take(Backpack bag,Cache source,int revision,int? itemId,bool hasParcel,bool campaign,Transfer? destination=null)
     {
         if(source.Revision!=revision)return Pickup.Missing;
         if(!itemId.HasValue && source.Hidden>0)return Pickup.Unsearched;
@@ -46,7 +46,7 @@ public static class ActorActions
                 if(itemId.HasValue)return Pickup.DuplicateParcel;
                 continue;
             }
-            int qty=bag.Insert(campaign?Salvage.FromField(next):next);
+            int qty=bag.Insert(campaign?Salvage.FromField(next):next,destination);
             if(qty==0)continue;
             moved=true;
             if(qty==next.Qty)

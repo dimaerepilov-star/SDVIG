@@ -153,6 +153,15 @@ try
     }
     else world=sourceWorld==null?storage.Read(expectedWorld):storage.ImportCampaign(sourceWorld,homeSeed);
     ExpeditionRules.CheckSlot(world,savePath,Option("--create-slot"),Option("--resume-slot"),Option("--difficulty"),args.Contains("--keep-gear"));
+    if(args.Contains("--rules-file"))
+    {
+        if(!campaign || sourceWorld!=null || !args.Contains("--create-slot") && !args.Contains("--resume-slot") ||
+           Option("--rules-file") is not {} rulesFile || new FileInfo(rulesFile).Length>8192)
+            throw new InvalidDataException("Неверные параметры правил.");
+        var selected=System.Text.Json.JsonSerializer.Deserialize<ExpeditionRules>(File.ReadAllText(rulesFile),
+            System.Text.Json.JsonSerializerOptions.Web) ?? throw new InvalidDataException("Отсутствуют правила.");
+        ExpeditionRules.Apply(world,selected,owner:true,creating:args.Contains("--create-slot"));
+    }
     if (campaign && sourceWorld==null) Yard17.Attach(world,homeSeed,args.Contains("--home-layout"));
     if(storage.SettlementTrial is {} trial && args.Contains("--create-slot"))
     {

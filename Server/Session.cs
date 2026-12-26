@@ -54,7 +54,7 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
             haveMarkers=true;
             return same;
         }
-        public (int zone,int bag,int box,int revision,int visible,int searching)? Stock;
+        public (int zone,int bag,int box,int revision,int visible,int searching,int progress)? Stock;
         public void Send(byte[] packet)
         {
             if (!Ending && !Outgoing.Writer.TryWrite(packet)) socket.Abort();
@@ -64,7 +64,7 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
     }
 
     record Login(string? Token, string? Access, bool Campaign=false, bool Search=false,bool Compact=false,
-        string? ReplaceSession=null);
+        string? ReplaceSession=null,bool Sections=false);
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     readonly Lock gate = new();
     readonly List<Client> clients = [];
@@ -131,7 +131,7 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                     ? clients.Find(c=>c.Who==current) : null;
                 if (storageFault) refusal="storage";
                 else if (roomKey!=null && Room?.Open!=true) refusal="closed";
-                else if (!local && (expected.Length == 0 || login.Access != expected)) refusal = "access";
+                else if (roomKey!=null && Room?.Accepts(roomKey)!=true || !local && (expected.Length == 0 || login.Access != expected)) refusal = "access";
                 else if (roomKey!=null && !login.Campaign) refusal="version";
                 else if (previous!=null && (!login.Campaign || previous.Ending ||
                     previous.Invited!=(roomKey!=null) || login.ReplaceSession!=previous.Replacement))
@@ -150,13 +150,16 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                         // must never disconnect its successor or start the absence timer.
                         previous.Ending=true;
                         clients.Remove(previous);
+                        UI05Coop.Reset(world,previous.Who);
                         previous.Who.Stop();
                         previous.Abort();
                     }
                     client = new Client(previous?.Who??world.Connect(key,login.Campaign),socket,login.Campaign && login.Compact,roomKey!=null);
                     if (settlement != null && previous==null) SettlementLive.Join(world, settlement, client.Who);
                     // Older Unity builds do not send a panel-open command.
-                    client.Who.AutoSearch=login.Campaign && !login.Search;
+                    Salvage.CloseSearch(client.Who);
+                    client.Who.SectionSearch=login.Campaign && login.Sections;
+                    client.Who.AutoSearch=login.Campaign && !login.Search && !login.Sections;
                     clients.Add(client);
                     client.Send(Messages.Hello(key, world.WorldId, world.Yard == null && settlement == null ? null : Yard17.Protocol, world.Home!=null,world.Rules!=null));
                     // Replacement skips World.Connect, so no change broadcast is guaranteed.
@@ -201,6 +204,13 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                     {
                         if(storageFault)return;
                         if(client.Ending)continue;
+                        if(cmd.Type is "voice06" or "chat06" or "quick06" or "tune06")
+                        {
+                            var error=UI06Comms.Route(world,client.Who,cmd,(recipient,packet)=>
+                                clients.FirstOrDefault(c=>c.Who==recipient && !c.Ending)?.Send(packet));
+                            if(error!=null && cmd.Type!="voice06")client.Error(error);
+                            continue;
+                        }
                         if(cmd.Type=="ping")
                         {
                             if(measurement?.Reply(cmd.Text??"",cmd.Id,client.Who.Id,clients.Count,world) is {} sample)
@@ -209,11 +219,14 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                                 continue;
                             }
                             client.Send(Messages.Pack(new {type="pong",cmd.Id,online=clients.Count,world.ShiftTicks,
+                                calendarMinutes=world.ClockMinutes,dayMinutes=world.Rules is {Mode:>=0} rules?rules.DayMinutes:0,
                                 traffic=cmd.Text=="network"?client.Traffic():null,
                                 saving=!writeError,seed=world.Home==null?0:world.Maps[Yard17.HomeId].Seed,
-                                team=cmd.Take?clients.Select(c=>new {c.Who.Id,c.Who.Name,c.Who.Zone}):null}));
+                                team=cmd.Take?clients.Where(c=>c==client || UI06Atlas.Group(client.Who,c.Who)).Select(c=>new {c.Who.Id,c.Who.Name,c.Who.Zone}):null}));
                             continue;
                         }
+                        if(client.Who.NeedsCharacter && cmd.Type is "input" or "preview")continue;
+                        if(client.Who.Watching!=0 && cmd.Type is "input" or "preview")continue;
                         if (settlement?.SettlementVehicle is { } truck)
                         {
                             if (cmd.Type == "settlementVehicle" && cmd.Id == settlement.Id)
@@ -234,19 +247,19 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                         if (cmd.Type == "preview")
                         {
                             // A collaborator sees an outline. Only a validated edit changes the bench.
-                            if (client.Who.Zone == 0 && cmd.Rev == world.Revision && cmd.Pointer is { } part
+                            if (UI06Atlas.Member(client.Who) && client.Who.Zone == 0 && cmd.Rev == world.Revision && cmd.Pointer is { } part
                                 && Math.Abs(part.X) <= 3.5 && Math.Abs(part.Y) <= 2 && Math.Abs(part.Z) <= 1.5
                                 && Workshop.Catalog.Any(m => m.Key == part.Kind))
                             {
                                 var packet = Messages.Pack(new { type = "preview", client.Who.Id, part });
-                                foreach (var other in clients.Where(c => c != client && c.Who.Zone == 0)) other.Send(packet);
+                                foreach (var other in clients.Where(c => c != client && UI06Atlas.Member(c.Who) && c.Who.Zone == 0)) other.Send(packet);
                             }
                             continue;
                         }
                         if (Apply(client,cmd) is { } problem)
                         {
                             client.Error(problem);
-                            if (cmd.Type != "input") client.Send(Messages.State(world, client.Who));
+                            if (cmd.Type != "input" && client.Who.Watching==0) client.Send(Messages.State(world, client.Who));
                         }
                         // A private stock packet is sufficient for a rearrangement. Persist it even
                         // if everyone is on the base and there are no world frames to broadcast.
@@ -382,6 +395,27 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                     foreach (var c in clients)
                     {
                         var p = c.Who;
+                        if(world.Rules!=null && p.Native)
+                        {
+                            UI05Coop.Refresh(world,p);
+                            if(ticks%15==0)c.Send(UI06Comms.Status(world,p));
+                            if(world.Changed || ticks%15==0)c.Send(Messages.Pack(new {type="atlas",atlas=UI06Atlas.View(world,p)}));
+                            if(world.Changed || ticks%15==0)c.Send(Messages.Pack(new {type="coop",coop=UI05Coop.View(world,p)}));
+                            if(UI05Coop.Target(world,p) is {} watched)
+                            {
+                                if(c.Scene!=watched.Zone)
+                                {
+                                    c.Scene=watched.Zone;
+                                    var area=world.Maps[watched.Zone];
+                                    c.Send(Messages.Pack(new {type="scene",area.Id,area.Seed,area.Theme,area.Goal,area.Width,area.Depth,
+                                        area.StartX,area.StartZ,area.Blocks,area.Bays,area.Passages,area.District,area.Region,area.Settlement,area.Exits,crossings=Routes.Crossings(area),
+                                        watched.Yaw,watched.Pitch}));
+                                }
+                                c.Send(UI05Coop.Spectate(world,watched));
+                                c.Stock=null;
+                                continue;
+                            }
+                        }
                         // The campaign board quotes the owner's stash. Private changes also need
                         // a fresh state packet even when the common world revision did not change.
                         bool privateBaseStockChanged=world.Rules!=null && p.Native && p.Zone==0 &&
@@ -398,8 +432,9 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                         }
                         if (p.Native && world.Locker!=null && p.Zone>=0)
                         {
-                            var nearby=p.Zone>0?Salvage.Nearby(p,world.Maps[p.Zone]):null;
-                            var stamp=(p.Zone,p.BagRevision,nearby?.Id??0,p.Zone==0?world.Locker.Revision:nearby?.Revision??0,nearby?.Visible??0,p.SearchBox);
+                            var nearby=p.Zone>0?Salvage.SearchTarget(p,world.Maps[p.Zone]):null;
+                            bool observing=!p.SectionSearch || nearby==p.Inspecting;
+                            var stamp=(p.Zone,p.BagRevision,nearby?.Id??0,p.Zone==0?world.Locker.Revision:observing?nearby?.Revision??0:0,observing?nearby?.Visible??0:0,p.SearchBox,p.SearchVersion);
                             if(c.Stock!=stamp)
                             {
                                 c.Send(Salvage.Snapshot(world,p,nearby));
@@ -410,7 +445,7 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
                         if (p.Zone == 0)
                         {
                             if (world.Changed || world.Home!=null && ticks%60==0 || ticks % 12 == 0 && clients.Any(a => a.Who.Zone > 0))
-                                c.Send(telemetry ??= Messages.Telemetry(world));
+                                c.Send(UI06Atlas.Member(p)?telemetry ??= Messages.Telemetry(world):Messages.Pack(new {type="crew",active=Array.Empty<object>()}));
                             continue;
                         }
                         var map=world.Maps[p.Zone];
@@ -462,7 +497,8 @@ public sealed class Session(World world, WorldFile file, string access, Sector? 
         if(cmd.Type=="loot" || cmd.OperationId!=null)
         {
             digest=Convert.ToHexString(SHA256.HashData(Messages.Pack(cmd)));
-            key=cmd.OperationId==null ? $"{p.Id}:bag:{digest}" : $"{p.Id}:op:{cmd.OperationId}";
+            string actor=p.Generation==1?$"{p.Id}":$"{p.Id}:life:{p.Generation}";
+            key=cmd.OperationId==null ? $"{actor}:bag:{digest}" : $"{actor}:op:{cmd.OperationId}";
             if(world.Operations.TryGetValue(key,out var prior))
             {
                 if(prior.Request!=digest)return "Номер операции уже использован для другой команды.";

@@ -1,8 +1,28 @@
 using Sdvig;
 using static Sdvig.Physics;
+if(args is ["--ui06-atlas"]){UI06AtlasTests.Run();return;}
+if(args is ["--ui06-comms"]){UI06CommsTests.Run();return;}
+if(args is ["--ui05-restore",var restore05]){UI05ReturnPair.Restore(restore05);return;}
+if(args is ["--ui05-return",var dir05,var pairPort05]){UI05ReturnPair.Seed(dir05,int.Parse(pairPort05));return;}
+if(args is ["--ui05-audit",var audit05]){UI05ReturnPair.Audit(audit05);return;}
+if(args is ["--ui05-join"]){UI05Join.Run();return;}
+if(args is ["--ui05-extra"]){UI05StorageExtra.Run();return;}
+if(args is ["--ui05-fill",var fill05]){UI05StorageExtra.FillFile(fill05);return;}
+if(args is ["--ui05-coop-world",var root05,var port05,var mode05]){LootChecks.Coop05(root05,int.Parse(port05),mode05);return;}
+if(args is ["--ui05-storage"]){UI05StorageTests.Run();return;}
+if(args is ["--ui05-coop"]){UI05CoopTests.Run();return;}
+if(args is ["--ui04-med",var med04,var medPort04]){LootChecks.Pair04(med04,int.Parse(medPort04),medical:true);return;}
+if(args is ["--ui04-base",var base04,var basePort04]){LootChecks.Pair04(base04,int.Parse(basePort04),true);return;}
+if(args is ["--ui04-inventory"]){Sdvig.Tests.UI04Inventory.Run();return;}
+if(args is ["--ui04-search"]){LootChecks.UI04Search();return;}
+if(args is ["--ui04-legacy",var file04]){LootChecks.UI04Legacy(file04);return;}
+
+if(args is ["--ui04-world",var root04,var port04]){LootChecks.Pair04(root04,int.Parse(port04));return;}
+if(args is ["--ui04-audit",var save04]){LootChecks.Audit04(save04);return;}
 
 if(args is ["--ai2032", ..]){Ai2032.Run(args.Skip(1).ToArray());return;}
 if(args is ["--ai2031", ..]){Ai2031.Run(args.Skip(1).ToArray());return;}
+if(args is ["--ui02"]){Ui02Checks.Run();return;}
 if(args is ["--gear203"]){Gear203.Run();return;}
 if(args is ["--npc203"]){Npc203.Run();return;}
 if(args is ["--backup203"]){await Backup203.Run();return;}
@@ -89,6 +109,10 @@ if(args is ["--air-world" or "--air-view-world" or "--air-loot-world",var airDir
 }
 if(args is ["--trade-world",var tradeDir,var tradePort]){LootChecks.CareWorld(tradeDir,int.Parse(tradePort),true);return;}
 if(args is ["--rifle-world",var pairDir,var pairPort]){LootChecks.CareWorld(pairDir,int.Parse(pairPort),rangePair:true);return;}
+if(args is ["--ui03-hit-world",var hitDir03,var hitPort03]){LootChecks.UI03HitWorld(hitDir03,int.Parse(hitPort03));return;}
+if(args is ["--ui03-wheel-world",var wheelDir03,var wheelPort03]){LootChecks.UI03WheelWorld(wheelDir03,int.Parse(wheelPort03));return;}
+if(args is ["--ui03-kit-world",var kitDir03,var kitPort03]){LootChecks.CareWorld(kitDir03,int.Parse(kitPort03),field:"kit03");return;}
+if(args is ["--ui03-world",var careDir,var carePort,var careCase]){LootChecks.CareWorld(careDir,int.Parse(carePort),ui03:careCase);return;}
 if(args is ["--care-world",var dataDir,var testPort]){LootChecks.CareWorld(dataDir,int.Parse(testPort));return;}
 if (args is ["--proof-world",var scenario,var root]) { LootChecks.ProofWorld(scenario,root); return; }
 if (args is ["--campaign-art",var output]) { CampaignChecks.Art(output); return; }

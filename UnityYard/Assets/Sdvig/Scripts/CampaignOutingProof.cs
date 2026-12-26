@@ -162,7 +162,7 @@ namespace Sdvig.Yard
                 var heldMark=game.previewMotion?.Sight??Vector2.zero;
                 game.proofAim=false;
                 yield return new WaitForSecondsRealtime(.4f);
-                CheckCampaign(Mathf.Abs(walk.view.fieldOfView-69.33f)<.1f,"full view");
+                CheckCampaign(Mathf.Abs(walk.view.fieldOfView-bindings.Current.camera.VerticalFov)<.1f,"full view");
                 if(game.previewMotion!=null)
                 {
                     game.proofAim=true;

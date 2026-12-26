@@ -56,7 +56,6 @@ namespace Sdvig.Yard
             var task=catalog.assignments[order.chapter];
             bool complete=order.step==task.steps.Length;
             var step=complete?null:task.steps[order.step];
-            usedLabels[labelCount++]=new Rect(16,y-8,365,101);
             Fill(23,y,351,85,Glass);
             Text(42,y+8,236,29,task.name,17,Amber);
             Text(277,y+8,77,29,complete?"Готово":order.done+" / "+step.target,16,Mint,Right);
@@ -123,7 +122,7 @@ namespace Sdvig.Yard
             {
                 if(job.have>=job.qty && !job.paid)
                 {
-                    if(Press(519,623,831,58,"Во двор   /   Передать со склада у дежурного по F",true))Command("home");
+                    if(Press(519,623,831,58,"Во двор   /   Передать со склада у дежурного по "+Bindings.Hint("interact"),true))Command("home");
                 }
                 else if(Press(519,623,831,58,"К контрактам"))Go(Page.Board);
             }

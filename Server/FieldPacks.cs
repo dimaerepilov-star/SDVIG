@@ -62,7 +62,7 @@ public static class FieldPacks
     {
         int width=incoming?.Type.PackWidth??Basic;
         if(p.Grid!=null || width is <4 or >6 || incoming==null && p.BagItem==null ||
-           incoming!=null && (incoming.Issued || incoming.Owner!=0 || !shelf.Contains(incoming)))
+           incoming!=null && (incoming.Contents is {Count:>0} || incoming.Issued || incoming.Owner!=0 || !shelf.Contains(incoming)))
             return "Выбери рюкзак в хранилище.";
         var next=Layout(width,p.Prepared);
         if(next==null)return "Вещи не помещаются. Сначала разгрузи рюкзак.";

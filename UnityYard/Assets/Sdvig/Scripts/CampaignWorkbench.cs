@@ -250,15 +250,15 @@ namespace Sdvig.Yard
         void WorkshopInput()
         {
             if(!showroom || !display || ui<=0)return;
-            if((Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl)) && Input.GetKeyDown(KeyCode.Z))Undo();
-            if(!Rack && Input.GetKeyDown(KeyCode.Delete))RemovePart();
+            if(Bindings.Down("undo"))Undo();
+            if(!Rack && Bindings.Down("delete"))RemovePart();
             var pt=new Vector2(Input.mousePosition.x/ui-left,(Screen.height-Input.mousePosition.y)/ui-top);
             bool inside=new Rect(335,151,771,432).Contains(pt);
             if(inside)
             {
-                zoom=Mathf.Clamp(zoom+Input.mouseScrollDelta.y*.08f,.69f,1.46f);
-                if(Input.GetMouseButtonDown(1) || Rack && Input.GetMouseButtonDown(0))rotating=true;
-                if(!Rack && Input.GetMouseButtonDown(0) && pending==null)
+                zoom=Mathf.Clamp(zoom+((Bindings.Down("zoomIn")?1:0)-(Bindings.Down("zoomOut")?1:0))*.08f,.69f,1.46f);
+                if(Bindings.Down("orbit") || Rack && Bindings.Down("grab"))rotating=true;
+                if(!Rack && Bindings.Down("grab") && pending==null)
                 {
                     int id=0;float dist=63*zoom;
                     foreach(var pair in pieces)
@@ -279,7 +279,7 @@ namespace Sdvig.Yard
             }
             if(rotating)
             {
-                if(!Input.GetMouseButton(1)&&!Input.GetMouseButton(0))rotating=false;
+                if(!Bindings.Held("orbit")&&!Bindings.Held("grab"))rotating=false;
                 else
                 {
                     orbit.x+=Input.GetAxisRaw("Mouse X")*4;
@@ -297,7 +297,7 @@ namespace Sdvig.Yard
             {
                 Command("preview",rev:Revision,pointer:heldPart);sentPreview=Time.unscaledTime+.075f;
             }
-            if(!Input.GetMouseButton(0))
+            if(!Bindings.Held("grab"))
             {
                 dragging=false;
                 if(invalid==null)EditParts(draft);else Say(invalid,true);

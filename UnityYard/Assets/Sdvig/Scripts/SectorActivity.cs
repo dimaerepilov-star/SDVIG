@@ -104,7 +104,7 @@ namespace Sdvig.Yard
         }
         internal ReloadMotion VisitorMotion(int id)=>actors.TryGetValue(id,out var v)?v.motion:null;
 
-        void VisitorAt(int id,Vector3 p,float yaw,bool moving,bool down,bool outOfPlay,Outfit suit,Part[] kit,bool muted,bool armored=false,bool pouch=false,Work work=null,int stance=0,bool air=false,CampaignData.Pose behavior=null,bool chief=false,int cut=0,int helmet=0,int pack=0,float reload=0,float duration=0,bool empty=true,int shots=0)
+        void VisitorAt(int id,Vector3 p,float yaw,bool moving,bool down,bool outOfPlay,Outfit suit,Part[] kit,bool muted,bool armored=false,bool pouch=false,Work work=null,int stance=0,bool air=false,CampaignData.Pose behavior=null,bool chief=false,int cut=0,int helmet=0,int pack=0,float reload=0,float duration=0,bool empty=true,int shots=0,Garment04[] clothes=null)
         {
             bool rival=id<0;
             if(!actors.TryGetValue(id,out var v))
@@ -172,6 +172,7 @@ namespace Sdvig.Yard
             v.avatar.Sync(p,yaw,moving&&!down,running,false,rival || suit==null || suit.jacket,
                 rival?cut>0?pack>0:chief || behavior?.place==1:pack>0 || suit==null || suit.backpack,rival?(chief || (-id)%2==0):suit!=null && suit.foreman,armored,pouch,
                 v.resting?2:stance,!v.resting && air,outOfPlay);
+            v.avatar.Clothes04(clothes);
             if((v.resting || v.disarmed) && v.equipment.gameObject.activeSelf)v.equipment.gameObject.SetActive(false);
         }
 
@@ -269,7 +270,7 @@ namespace Sdvig.Yard
             {
                 if(p.id==state.me.id || !InView(p))continue;
                 var member=Array.Find(state.team,t=>t.id==p.id);
-                if(member?.gear?.Length>0)VisitorAt(p.id,p.Pos,p.yaw*Mathf.Rad2Deg,p.moving,p.down>0,p.body?.state is 2 or 3,member.outfit,member.gear,muted,member.armored,member.pouch,p.action,p.stance,p.air,cut:member.cut,helmet:member.helmet,pack:member.packWidth,reload:p.reload,duration:member.reloadTime,empty:p.ammo==0,shots:p.shots);
+                if(member?.gear?.Length>0)VisitorAt(p.id,p.Pos,p.yaw*Mathf.Rad2Deg,p.moving,p.down>0,p.body?.state is 2 or 3,member.outfit,member.gear,muted,member.armored,member.pouch,p.action,p.stance,p.air,cut:member.cut,helmet:member.helmet,pack:member.packWidth,reload:p.reload,duration:member.reloadTime,empty:p.ammo==0,shots:p.shots,clothes:member.clothes);
             }
             foreach(var target in f.targets)
             {

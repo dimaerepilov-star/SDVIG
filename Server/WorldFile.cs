@@ -202,7 +202,7 @@ public partial class WorldFile(string path, bool yardMode = false, int yardSeed 
             w.SettlementTrial=SettlementTrial;
         }
         bool Invalid(Part[] parts) => Armory.IsModern(parts) ? Armory.Validate(parts, w!.Research) != null : Workshop.Validate(parts) != null;
-        if (w == null || w.Rules is {Difficulty:<0 or >2} || w.Rules!=null && w.Home==null || w.Duty==null || !double.IsFinite(w.Duty.Position) || w.Duty.Position is <3.94 or >8.11 || w.ShiftTicks is < 0 or > 900000000000 || w.Version is < 1 or > World.CurrentVersion || Workshop.Validate(w.Bench) != null ||
+        if (w == null || w.Rules?.Valid()==false || !double.IsFinite(w.CalendarMinutes) || w.CalendarMinutes<0 || w.RuleHistory==null || w.Rules!=null && w.Home==null || w.Duty==null || !double.IsFinite(w.Duty.Position) || w.Duty.Position is <3.94 or >8.11 || w.ShiftTicks is < 0 or > 900000000000 || w.Version is < 1 or > World.CurrentVersion || Workshop.Validate(w.Bench) != null ||
             Armory.Validate(w.Rack, w.Research) != null ||
             (yardMode ? w.Home!=null || !Yard17.Valid(w,yardSeed) : w.Yard != null || !ValidBoard(w)) ||
             w.Maps.Values.Any(m=>m.RivalGear==null||Armory.Validate(m.RivalGear,w.Research)!=null) ||

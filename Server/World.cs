@@ -3,14 +3,25 @@ using System.Text.Json.Serialization;
 namespace Sdvig;
 
 public record Controls(double Forward = 0, double Right = 0, double Yaw = 0, double Pitch = 0,
-    bool Run = false, bool Fire = false, int Zone = 0, int Seq = 0, bool Drive = false, bool Brake = false);
+    bool Run = false, bool Fire = false, int Zone = 0, int Seq = 0, bool Drive = false, bool Brake = false)
+{
+    public bool Camera {get;init;}
+    public double VerticalFov {get;init;}
+    public double Aspect {get;init;}
+    public double ViewYaw {get;init;}
+    public double ViewPitch {get;init;}
+}
 
 public record OfflinePayment(int Contract,int Amount);
+public record HeroPreview(int Id,string Name,int Generation,string[] Gear,bool Jacket,bool Backpack,bool Armored,bool Pouch);
+public record WorldPreview(int Group,string[] Projects,int GarageLevel,HeroPreview[] Heroes);
 
-public class Player
+public partial class Player
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    public int Generation {get;set;}=1;
+    public bool NeedsCharacter {get;set;}
     public Progress Progress { get; set; } = new();
     public Career Career {get;set;}=new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Relations? Relations {get;set;}
@@ -107,6 +118,7 @@ public class Player
     public int Hits { get; set; }
     public int Shots { get; set; }
     public bool Arriving { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool ConfirmExit {get;set;}
 
     [JsonIgnore] public Controls Keys { get; set; } = new();
     [JsonIgnore] public bool Tap { get; set; }
@@ -180,6 +192,18 @@ public class World
     public const int CurrentVersion = 20;
     public int Version { get; set; } = CurrentVersion;
     public ExpeditionRules? Rules {get;set;}
+    // Existing timers, backups and production use elapsed ticks. Only the calendar
+    // follows the adjustable day length, without jumping when the owner edits it.
+    public double CalendarMinutes {get;set;}
+    [JsonIgnore] public double ClockMinutes=>Rules is {Mode:>=0}?CalendarMinutes:ShiftTicks/(double)ShiftCycle.Frequency;
+    public List<RuleChange> RuleHistory {get;set;}=[];
+    // The preview is derived from the same world as the SQLite payload. It is
+    // never consumed as authoritative state when deserializing a save.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public WorldPreview? Preview=>Rules==null?null:new(Players.Count,Locker?.Projects.ToArray()??[],
+        Locker?.Garage.Level??0,Players.Values.Select(p=>new HeroPreview(p.Id,p.Name,p.Generation,
+            p.Gear.Select(g=>g.Kind).ToArray(),p.Outfit?.Jacket??true,true,p.VestItem!=null || p.Body!=null,
+            p.Pouch!=null)).ToArray());
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SettlementLayoutHash {get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SettlementScenario {get;set;}
     internal SettlementCampaign? SettlementTrial {get;set;}
@@ -189,6 +213,7 @@ public class World
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public YardRound? Home { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Locker? Locker {get;set;}
+    public AtlasCampaign Atlas06 {get;set;}=new();
     public ShiftDuty Duty {get;set;}=new();
     [JsonIgnore] public YardRound? Courtyard => Yard ?? Home;
     [JsonIgnore] public int YardId => Yard != null ? Yard17.Id : Yard17.HomeId;
@@ -252,6 +277,11 @@ public class World
         }
         if(Rules!=null && Maps.TryGetValue(p.Zone,out var district) && district.Region!=0 && !Online.Contains(p.Id))
             RaidSites.Resume(this,p,district);
+        if(Rules!=null && Locker!=null)
+        {
+            p.IssueClothes(Locker);
+            if(p.Grid!=null)p.Grid.Reserves=p.Reserves;
+        }
         p.PresentUntil=0;
         Online.Add(p.Id);
         p.Native=startInYard;
@@ -298,6 +328,8 @@ public class World
     public void Disconnect(Player p,bool voluntary=false)
     {
         if(!Online.Contains(p.Id))return;
+        p.Atlas06.Preview=null;
+        UI05Coop.Reset(this,p);
         if(Rules!=null && Maps.TryGetValue(p.Zone,out var district) && district.Region!=0)
         {
             if(p.Body?.State==Body.Final)Return(p,false,true);
@@ -308,6 +340,7 @@ public class World
         Online.Remove(p.Id);
         p.Dragging=0;
         p.Grounded();
+        Salvage.CloseSearch(p);
         p.SearchBox=0;
         p.Wave = 0;
         p.Action=null;
@@ -326,6 +359,7 @@ public class World
 
     public void Enter(Player p, Sector sector)
     {
+        if(Rules!=null && sector.Region!=0 && p.Zone<=0)UI05Coop.Reset(this,p);
         // Change kits only between outings. A late join or reconnect must not
         // change the model or refill anyone's magazine in an ongoing game.
         if(sector.Id>0 && Home==null && !Players.Values.Any(q=>q.Zone==sector.Id))
@@ -334,6 +368,7 @@ public class World
         p.HubDesk=0;
         p.EntryFrom=0;
         p.Zone = sector.Id;
+        p.ConfirmExit=false;
         p.Grounded(true);
         // Keep the first arrival centred. Other players can enter the same sector independently.
         (p.X,p.Z)=RaidSites.Arrival(this,p,sector,sector.StartX,sector.StartZ,RaidArrivalOffsets);
@@ -462,7 +497,14 @@ public class World
         }
         if(zone==-1 && Rules!=null)LoadoutDraft.EndTrial(p);
         p.Cargo = 0;
-        if(down && Rules!=null && Maps[zone].Region!=0 && p.Body?.State==Body.Final)p.RaidDeath=true;
+        bool died=down && Rules!=null && Maps[zone].Region!=0 && p.Body?.State==Body.Final;
+        if(Rules!=null && Maps[zone].Region!=0)
+        {
+            UI05Coop.Reset(this,p);
+            UI06Atlas.Trip(this,p,Maps[zone],died,extract);
+            p.ExpeditionHistory.Add($"{Maps[zone].Region} · {(died?"Гибель":extract?"Эвакуация":"Возврат")} · {ShiftTicks}");
+        }
+        if(died)p.RaidDeath=true;
         p.EntryFrom=0;
         if(zone>0 && p.Body!=null)p.Body.Back(p);
         if(p.Body==null)p.Health=100;
@@ -474,10 +516,54 @@ public class World
         if(zone>0)
         {
             if((Maps[zone].Complete || Jobs!=null && Maps[zone].Region==0) && !Players.Values.Any(other=>other.Zone==zone))Maps.Remove(zone);
+            if(Rules!=null)UI06Atlas.EndRaid(this);
             if(Rules!=null && Locker!=null)RaidSites.Finish(this,p,zone,extract);
             if(Rules!=null && Locker!=null && p.Native)p.ProspectorAvailable=true;
+            if(died && Rules?.Mode==3)Successor(p);
         }
         Changed = true;
+    }
+
+    void Successor(Player p)
+    {
+        // Keep the live connection and the raid exclusion, reset personal ownership.
+        p.Generation++;p.NeedsCharacter=true;
+        p.Atlas06=new(){Left=p.Atlas06.Left,InvitedBy=p.Atlas06.InvitedBy};
+        foreach(var q in Players.Values)q.Atlas06.Last.Remove(p.Id);
+        p.Name=$"Механик {p.Id:00} · {p.Generation}";
+        p.Progress=new();p.Career=new();p.Relations=new();p.Outfit=null;
+        p.Accepted=[];p.DistrictRewards=null;p.OfflinePayments=[];p.Making=null;p.DriverJob=0;
+        p.Wallet=150000;p.Delivered=0;p.Score=p.Hits=p.Shots=p.Rescues=p.Repairs=0;
+        p.Gear=LoadoutDraft.Free();p.Draft=Rack.ToArray();p.DraftRevision++;
+        p.Pack=Workshop.Starter();p.PackWidth=FieldPacks.Basic;p.PersonalKit=null;
+        p.Stash=[];p.Prepared=[];p.BagItem=p.VestItem=p.Helmet=p.Trophy=p.Standby=p.Pouch=null;
+        p.Carriers=[Locker!.Create("jacket"),Locker.Create("rig"),Locker.Create("belt")];
+        p.ReceivedClothes=true;p.Reserves=[];p.SortProfile="size";
+        p.Quick=new int[8];p.Studied.Clear();p.Pinned.Clear();p.TreatmentHistory.Clear();
+        p.ActiveSlot=1;p.StandbyLoan=false;p.LoanRounds=p.LoanSpecial=p.BroughtBack=0;
+        p.Stats=Armory.Describe(p.Gear,true);p.Kit=Workshop.Describe(p.Pack);
+        p.Health=100;p.Body=Body.Fresh(p);p.Energy=p.MaxEnergy;p.Shield=p.MaxShield;
+        p.ProspectorAvailable=false;p.LastTrip=null;p.BagRevision++;
+        Locker!.Returns.Remove(p.Id);Locker.StashLevels.Remove(p.Id);
+        foreach(var job in Jobs??[])job.Contributors.Remove(p.Id);
+        // Old personal returns must not become the next character's property.
+        foreach(var box in Maps.Values.SelectMany(m=>m.Caches??[]))
+            if(box.Items.RemoveAll(i=>i.Owner==p.Id)>0)
+            {
+                box.Discovered=Math.Min(box.Discovered,box.Items.Count);
+                box.Revision++;
+            }
+        foreach(var other in Players.Values.Where(q=>q.Grid!=null))
+        {
+            var items=other.Grid!.Items;
+            for(int i=0;i<items.Count;i++)
+                if(items[i].Owner==p.Id)
+                {
+                    items[i]=items[i] with {Owner=0,Origin=0};
+                    other.BagRevision++;
+                }
+        }
+        Report($"Персонаж погиб. Новый персонаж — {p.Name}.");
     }
 
     public string? Support(Player sender, int zone)

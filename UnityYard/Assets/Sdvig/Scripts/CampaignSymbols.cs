@@ -12,9 +12,10 @@ namespace Sdvig.Yard
     {
 
         readonly Dictionary<string,Texture2D> symbols=new Dictionary<string,Texture2D>();
-        Texture2D Symbol(StockKind d)
+        Texture2D Symbol(StockKind d,bool turned)
         {
-            if(symbols.TryGetValue(d.key,out var cached))return cached;
+            string cacheKey=turned?d.key+"@90":d.key;
+            if(symbols.TryGetValue(cacheKey,out var cached))return cached;
             const int side=128;
             var pixels=new Color32[side*side];
             Color32 dark=C("15221F"),steel=C("91A4A4"),edge=C("D6E0D3"),shade=C("526763"),gold=C("D9994C"),
@@ -22,7 +23,8 @@ namespace Sdvig.Yard
             // Draw in a 64-unit square. Mipmaps preserve edges in both the list and the item grid.
             void Paint(int i,int j,Color32 c)
             {
-                if(i>=0&&j>=0&&i<side&&j<side)pixels[(side-1-j)*side+i]=c;
+                if(i>=0&&j>=0&&i<side&&j<side)
+                    pixels[turned?(side-1-i)*side+side-1-j:(side-1-j)*side+i]=c;
             }
             void Oval(int x,int y,int w,int h,Color32 color)
             {
@@ -377,16 +379,23 @@ namespace Sdvig.Yard
                     break;
             }
             var tex=new Texture2D(side,side,TextureFormat.RGBA32,true){name=d.name,filterMode=FilterMode.Trilinear};
-            tex.SetPixels32(pixels);tex.Apply(true,true);symbols.Add(d.key,tex);
+            tex.SetPixels32(pixels);tex.Apply(true,true);symbols.Add(cacheKey,tex);
             return tex;
         }
         void Icon(float cx,float cy,float size,StockKind kind,bool turned=false)
         {
             if(Event.current.type!=EventType.Repaint)return;
-            var saved=GUI.matrix;
-            GUI.matrix=saved*Matrix4x4.TRS(new Vector3(cx,cy,0),Quaternion.Euler(0,0,turned?90:0),Vector3.one);
-            GUI.DrawTexture(new Rect(-size*.5f,-size*.5f,size,size),Symbol(kind));
-            GUI.matrix=saved;
+            var rect=new Rect(cx-size*.5f,cy-size*.5f,size,size);
+            if(window!=Window.Pack || windowScale<=0){GUI.DrawTexture(rect,Symbol(kind,turned));return;}
+            if(!ClipPack(rect,out var visible))return;
+            // Keep the scroll view's clip transform intact. Partial cells use the matching part of the texture.
+            var clipped=new Rect(visible.position/windowScale-windowOrigin-packLocalOffset,visible.size/windowScale);
+            var uv=new Rect((clipped.x-rect.x)/size,(rect.yMax-clipped.yMax)/size,clipped.width/size,clipped.height/size);
+            GUI.DrawTextureWithTexCoords(clipped,Symbol(kind,turned),uv);
+            var drawn=new Rect((clipped.position+windowOrigin+packLocalOffset)*windowScale,clipped.size*windowScale);
+            PackIcons.Add(drawn);
+            if(drawn.xMin<PackViewport.xMin-.01f || drawn.yMin<PackViewport.yMin-.01f ||
+                drawn.xMax>PackViewport.xMax+.01f || drawn.yMax>PackViewport.yMax+.01f)PackIconOverflow++;
         }
     }
 }

@@ -143,13 +143,13 @@ namespace Sdvig.Yard
 
         string StationHint()
         {
-            if (Station==0) return walk.Job.Complete?"E    Взять заказ на КПП":"E    Пульт КПП";
+            if (Station==0) return walk.Job.Complete?HubKey(KeyCode.E)+"    Взять заказ на КПП":HubKey(KeyCode.E)+"    Пульт КПП";
             if (Station>0)
             {
                 string what=walk.Job.lines[Station-1].Running?"Проверить":walk.Job.lines[Station-1].Ready?"Запустить":"Настроить";
-                return "E    "+what+" линию 0"+Station;
+                return HubKey(KeyCode.E)+"    "+what+" линию 0"+Station;
             }
-            return "Tab    Карта и линии";
+            return HubKey(KeyCode.Tab)+"    Карта и линии";
         }
 
         void SoloShift()

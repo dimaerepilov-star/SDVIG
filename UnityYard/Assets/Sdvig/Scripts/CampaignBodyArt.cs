@@ -64,13 +64,16 @@ namespace Sdvig.Yard
             if(Event.current.type!=EventType.Repaint || zones?.Length!=7)return;
             if(anatomy==null)BuildAnatomy();
             var rect=new Rect(x,y,220*zoom,430*zoom);
+            var outline=InField?EntryPalette.Text:Paper;
+            var selected=InField?EntryPalette.Accent:Amber;
+            var pointer=InField?EntryPalette.Background:Ink;
             for(int i=0;i<7;i++)
             {
                 shownZones[i]=Mathf.MoveTowards(shownZones[i],zones[i],270*Time.unscaledDeltaTime);
                 var center=new Vector2(x,y)+ZoneCenters[i]*zoom;
                 if(zones[i]<=0 || chosenZone==i)
                 {
-                    GUI.color=zones[i]==0?Paper:Amber;
+                    GUI.color=zones[i]==0?outline:selected;
                     for(int j=0;j<4;j++)
                     {
                         var r=rect;
@@ -79,13 +82,13 @@ namespace Sdvig.Yard
                     }
                 }
                 var tone=zones[i]==0?Color.black:HealthTint(shownZones[i]);
-                GUI.color=i==chosenZone?tone:Color.Lerp(tone,Dark,.16f);
+                GUI.color=InField || i==chosenZone?tone:Color.Lerp(tone,Dark,.16f);
                 GUI.DrawTexture(rect,anatomy[i]);GUI.color=Color.white;
-                if(zones[i]==0)Line(center+new Vector2(-13,15),center+new Vector2(13,-15),3,Paper);
+                if(zones[i]==0)Line(center+new Vector2(-13,15),center+new Vector2(13,-15),3,outline);
                 if(chosenZone==i)
                 {
-                    Line(center+Vector2.left*6,center+Vector2.right*6,2,zones[i]==0?Paper:Ink);
-                    Line(center+Vector2.up*6,center+Vector2.down*6,2,zones[i]==0?Paper:Ink);
+                    Line(center+Vector2.left*6,center+Vector2.right*6,2,zones[i]==0?outline:pointer);
+                    Line(center+Vector2.up*6,center+Vector2.down*6,2,zones[i]==0?outline:pointer);
                 }
             }
         }

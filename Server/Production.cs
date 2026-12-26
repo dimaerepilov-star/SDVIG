@@ -123,6 +123,7 @@ public static class Production
         if(Recipes.Concat(Clinic.Available(w)).FirstOrDefault(x=>x.Key==key) is not {} spec)return "Неизвестный заказ.";
         var shelf=w.Locker!;
         if(key=="clinic" && (shelf.Clinic.Paid!=0 || shelf.Clinic.Materials.Count!=0))return "Завершите начатый проект медпункта.";
+        if(w.Rules!=null && !UI05Storage.Allowed(shelf,p,4))return "Нет права производства.";
         if(shelf.Projects.Contains(key))return "Улучшение уже действует.";
         if(count<1 || count>30 || spec.Project && count!=1)return "Проверь размер партии.";
         if(!spec.Project && p.Making!=null)return "На верстаке уже идёт изготовление.";
@@ -132,7 +133,22 @@ public static class Production
             int missing=count*need.Qty-shelf.Total(need.Key);
             if(missing>0)return $"Не хватает «{Goods.ByKey[need.Key].Name}» ×{missing}.";
         }
+        var before=w.Rules!=null && !spec.Project?shelf.Items.ToArray():null;
         foreach(var need in spec.Needs)shelf.Spend(need.Key,count*need.Qty);
+        if(before!=null)
+        {
+            bool shared=UI05Storage.Material(new Find(0,key));
+            int rows=shared?UI05Storage.Rows(shelf):10+2*shelf.StashLevels.GetValueOrDefault(p.Id);
+            var grid=new Backpack{Width=10,StorageRows=rows,Items=BaseStorage.Layout(shared?shelf.Items:p.Stash,rows).ToList()};
+            if(!shared)grid.Reserves=(shelf.Data05.Areas.GetValueOrDefault(p.Id)??[]).Select(a=>new ReservedArea(a.Col,a.Row,a.Width,a.Height,a.Category)).ToList();
+            shelf.Data05.Outputs[p.Id]=new(p.Id,key,count,shared);
+            if(grid.Items.Any(i=>i.Row<0) || !BaseStorage.FitsOutputs(shelf,p,grid,shared))
+            {
+                shelf.Data05.Outputs.Remove(p.Id);
+                shelf.Items.Clear();shelf.Items.AddRange(before);
+                return "Нет места для всей партии.";
+            }
+        }
         w.Balance-=spec.Cost;
         if(shelf.OrderKey==key)shelf.OrderKey="";
         if(spec.Project)
@@ -169,7 +185,8 @@ public static class Production
             string name=Goods.ByKey[batch.Key].Name;
             if(w.Rules!=null)
             {
-                bool shared=!Goods.Personal(new Find(0,batch.Key));
+                bool shared=UI05Storage.Material(new Find(0,batch.Key));
+                shelf.Data05.Outputs.Remove(p.Id,out var output);
                 var target=shared?shelf.Items:p.Stash;
                 var before=target.ToArray();
                 int completed=0;
@@ -177,6 +194,7 @@ public static class Production
                     if(!BaseStorage.TryDeposit(shelf,p,new Find(shelf.Next+completed,batch.Key),shared))break;
                 if(completed<batch.Qty)
                 {
+                    if(output!=null)shelf.Data05.Outputs[p.Id]=output;
                     target.Clear();
                     target.AddRange(before);
                     p.Making=batch with {Due=w.ShiftTicks+ShiftCycle.Frequency};

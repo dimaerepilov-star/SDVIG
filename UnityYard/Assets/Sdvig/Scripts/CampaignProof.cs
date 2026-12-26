@@ -14,7 +14,8 @@ namespace Sdvig.Yard
         KeyCode testKey;
         internal bool KeyDown(KeyCode key)
         {
-            if(!campaignTest)return !walk.AutomatedInput && Input.GetKeyDown(key);
+            if(!campaignTest || (scenario=="ui01" || scenario=="ui02" || scenario=="ui02-resume" || scenario is "ui03-medic" or "ui03-patient" or "ui03-kit" or "ui03-wheel" or "ui04-a" or "ui04-b" or "ui04-rejoin-a" or "ui04-rejoin-b" or "ui05-storage" or "ui05-claim" or "ui05-claim-b" or "ui05-wide" or "ui05-resume" or "ui05-a" or "ui05-b" or "ui05-c" or "ui05-d") && ui01Keys!=null)
+                return !Active?Input.GetKeyDown(key):key==KeyCode.Escape?escape:bindings.Down(key);
             if(testKey!=key)return false;
             testKey=KeyCode.None;
             return true;
@@ -34,7 +35,7 @@ namespace Sdvig.Yard
         {
             int test=Array.IndexOf(args,"-campaignTest");
             return test>=0 && test+1<args.Length &&
-                args[test+1] is "foundation-a" or "foundation-b" or "hub-a" or "hub-b" or "settlement-a" or "settlement-b" or
+                args[test+1] is "ui05-wide" or "ui05-resume" or "ui05-storage" or "ui05-claim" or "ui05-claim-b" or "ui05-a" or "ui05-b" or "ui05-c" or "ui05-d" or "ui04-a" or "ui04-b" or "ui04-rejoin-a" or "ui04-rejoin-b" or "ui04-med-a" or "ui04-med-b" or "ui04-base-a" or "ui04-base-b" or "ui01" or "foundation-a" or "foundation-b" or "hub-a" or "hub-b" or "settlement-a" or "settlement-b" or
                     "delivery-a" or "delivery-b" or "ordinary-a" or "ordinary-b" or "patrol-a" or "patrol-b" || test>=0 && test+1<args.Length && PatrolTrial(args[test+1])!=null;
         }
         string campaignFolder,scenario;
@@ -44,6 +45,7 @@ namespace Sdvig.Yard
             int index=Array.IndexOf(args,"-campaignTest");
             if(index<0 || index+1>=args.Length)return;
             scenario=args[index+1];
+            if(scenario is "ui03-medic" or "ui04-b" or "ui04-rejoin-b" or "ui04-base-b" or "ui04-med-b" or "ui05-b" or "ui05-claim-b")slot=2; if(scenario=="ui05-c")slot=3; if(scenario=="ui05-d")slot=4;
             campaignTest=true;
             Application.runInBackground=true;
             campaignFolder=Path.Combine(Path.GetDirectoryName(Application.consoleLogPath),"CampaignProof");
@@ -329,7 +331,32 @@ namespace Sdvig.Yard
             if(scenario=="airdrop"){yield return AirViewProof();yield break;}
             if(scenario=="air-film"){yield return AirFilm();yield break;}
             if(scenario=="airloot"){yield return AirLootProof();yield break;}
+            if(scenario.StartsWith("ui05-",StringComparison.Ordinal))
+            {
+                yield return Until(()=>InGame || Ready && game!=null && Station==0,"connected UI05",40);
+                if(testingDone)yield break;
+                if(!InGame)CommandToServer("base");
+                yield return Until(()=>InGame && game.state?.me!=null,"entered UI05",40);
+                if(testingDone)yield break;
+            }
+            if(scenario is "ui05-wide" or "ui05-resume" or "ui05-storage" or "ui05-claim" or "ui05-claim-b"){yield return StorageProof05();yield break;}
+            if(scenario.StartsWith("ui05-",StringComparison.Ordinal))
+            {
+                var options=Environment.GetCommandLineArgs();
+                string mode=options[Array.IndexOf(options,"-mode05")+1];
+                if(mode is "map" or "mapraid" or "mapresume")yield return MapProof06(mode);
+                else if(mode.StartsWith("comms",StringComparison.Ordinal))yield return CommsProof06();
+                else yield return CoopProof05();
+                yield break;
+            }
+            if(scenario.StartsWith("ui04-",StringComparison.Ordinal)){yield return PairProof04();yield break;}
+            if(scenario=="ui03-hit"){yield return UI03HitProof();yield break;}
+            if(scenario=="ui03-wheel"){yield return UI03WheelProof();yield break;}
+            if(scenario=="ui03-kit"){yield return UI03KitProof();yield break;}
+            if(scenario is "ui03-medic" or "ui03-patient"){yield return UI03CareProof();yield break;}
             if(scenario=="care" || scenario=="care-film"){yield return CareProof();yield break;}
+            if(RootSlotTest(scenario)){yield return RootSlotProof();yield break;}
+            if(scenario=="ui02" || scenario=="ui02-resume"){yield return UI02Proof();yield break;}
             if(scenario=="menu" || scenario=="hub"){yield return TitleProof();yield break;}
             if(scenario=="room-host" || scenario=="room-guest")
             {
@@ -357,6 +384,8 @@ namespace Sdvig.Yard
             }
             yield return Until(()=>Ready && game!=null && !InGame && Station==0,"campaign courtyard",18);
             if(testingDone)yield break;
+            if(scenario=="ui03-lenses"){yield return UI03LensesProof();yield break;}
+            if(scenario=="ui01"){yield return UI01Proof();yield break;}
             if(isolatedCampaignProof && Application.isBatchMode && scenario.EndsWith("-a",StringComparison.Ordinal) &&
                 Array.IndexOf(Environment.GetCommandLineArgs(),"-friend204")>=0)
             {
@@ -653,11 +682,13 @@ namespace Sdvig.Yard
             yield return ShotCampaign("122-start");
             yield return PressAt(120,316);
             CheckCampaign(titlePage==TitlePage.Create,"open create");
-            yield return PressAt(492,106+203);
-            yield return PressAt(402,106+298);
+            yield return PressAt(492,106+183);
+            yield return PressAt(760,106+25);
+            yield return PressAt(770,106+469);
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-hubWest")>=0)yield return PressAt(500,106+110);
-            CheckCampaign(draft.keepGear && draft.difficulty==2,"permanent rules");
+            CheckCampaign(draft.rules.keepGear && draft.rules.mode==4,"custom rules");
             yield return ShotCampaign("123-new");
+            yield return PressAt(279,106+508);
             yield return PressAt(279,106+508);
             yield return Until(()=>Ready && self!=null,"joined new slot",18);
             if(testingDone)yield break;
@@ -671,7 +702,7 @@ namespace Sdvig.Yard
             int playerId=self.id;
             CheckCampaign(Guid.Parse(original).ToString("N")==draft.id,"slot bound to server");
             yield return Shortcut(KeyCode.G);
-            yield return Until(()=>InGame && game.state.manual && game.state.keepGear && game.state.difficulty==2,"rules received");
+            yield return Until(()=>InGame && game.state.manual && game.state.keepGear && game.state.difficulty==1,"rules received");
             if(scenario=="hub")
             {
                 var cash=game.state.me.wallet;

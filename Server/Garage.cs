@@ -53,7 +53,10 @@ public sealed class Garage
                     for(int left=count;left>0;)
                     {
                         int n=Math.Min(left,Goods.ByKey[key].Cap);
-                        locker.Store(locker.Create(key,n));
+                        var refund=locker.Create(key,n);
+                        var recipient=w.Players.Values.FirstOrDefault()??new Player();
+                        if(!BaseStorage.TryDeposit(locker,recipient,refund,true))UI05Storage.Issue(w,0,refund,"Гараж");
+                        locker.Revision++;
                         left-=n;
                     }
                 Paid=0;Materials.Clear();

@@ -148,8 +148,37 @@ public static class FieldSupply
         return (added,special);
     }
 
+    // Scale only newly generated cabinets. Never revisit carried items or existing caches.
+    static void StockNeeds(Locker vault,Sector m,ExpeditionRules rules)
+    {
+        var rng=new Random(unchecked(m.LootSeed*379+901));
+        int Scale(int units,int percent)=>(units*percent+rng.Next(100))/100;
+        foreach(var box in m.Caches!.Where(c=>c.Kind=="cabinet"))
+        {
+            void Add(string key,int units)
+            {
+                int cap=Goods.ByKey[key].Cap;
+                for(;units>0;units-=cap)box.Items.Add(vault.Create(key,Math.Min(units,cap)));
+            }
+            foreach(var item in box.Items.Where(i=>i.Key is "aid" or "bandage" or "splint" or "defib").ToArray())
+            {
+                int units=Scale(item.Qty,rules.Medicine);
+                if(units==0)box.Items.Remove(item);
+                else
+                {
+                    int kept=Math.Min(units,item.Type.Cap);
+                    box.Items[box.Items.IndexOf(item)]=item with {Qty=kept};
+                    Add(item.Key,units-kept);
+                }
+            }
+            if(box.Id%3==1)Add("ration",Scale(1,rules.Food));
+            if(box.Id%3==2)Add("water",Scale(1,rules.Water));
+        }
+    }
+
     public static void Stock(Locker vault,Sector m,ExpeditionRules rules)
     {
+        if(rules.Mode>=0)StockNeeds(vault,m,rules);
         var rng=new Random(unchecked(m.LootSeed*131+887));
         foreach(var c in m.Caches!)
         {

@@ -203,7 +203,7 @@ public sealed partial class Rival
             }
             Supplies.Issue(world.Locker,marked?family+"ap":family,FieldSupply.StartingStock,-4);
         }
-        if(Account!=null)Salvage.SyncWeapon(world,map,t);
+        if(Account!=null)Salvage.SyncWeapon(world.Rules!,map,t);
         int reserve=FieldSupply.Available(Supplies,family);
         Cooldown=WeaponCycle.AdvanceCooldown(Cooldown);
         double reloadTime=stats.ReloadTime*(t.Condition?.Hands==true?1.18:1);
@@ -223,7 +223,7 @@ public sealed partial class Rival
                 Ammo+=loaded;
                 Special+=special;
                 reserve-=loaded;
-                if(Account!=null){Salvage.SyncWeapon(world,map,t);team?.Record(map,"reload",t.Id);}
+                if(Account!=null){Salvage.SyncWeapon(world.Rules!,map,t);team?.Record(map,"reload",t.Id);}
                 world.RecordWeapon(t,map,"reloadEnd",reserve);
             }
         }
@@ -288,7 +288,7 @@ public sealed partial class Rival
                     if(Special>0)Special--;
                     Shots++;
                     Ammo--;
-                    if(Account!=null)Salvage.SyncWeapon(world,map,t);
+                    if(Account!=null)Salvage.SyncWeapon(world.Rules!,map,t);
                     world.RecordWeapon(t,map,"shot",reserve);
                     if(Ammo==0 && reserve>0)StartReload();
                     Follow=1;Mode="watch";

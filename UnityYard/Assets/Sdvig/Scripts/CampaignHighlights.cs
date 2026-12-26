@@ -34,7 +34,7 @@ namespace Sdvig.Yard
             }
             if(carried!=0 || fragment!=0){onKit=false;hovered=null;}
             dim=(onKit || hovered!=null && (goods[hovered.key].slot>=0 || hovered.key.StartsWith("ammo",System.StringComparison.Ordinal))) &&
-                (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+                Bindings.Held("highlight");
         }
 
         static bool Linked(int[] ids,Find part)=>part!=null && !part.Sealed &&

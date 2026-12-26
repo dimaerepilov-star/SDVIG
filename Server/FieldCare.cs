@@ -5,8 +5,31 @@ public static class FieldCare
     const string Changed="Состояние изменилось. Проверь снаряжение и напарника.";
 
     static Find? FindSupply(Player p,string key,int id=0)=>
-        p.Grid?.Items.Where(i=>i.Key==key && i.Owner==0 && (id==0 || i.Id==id))
+        p.Grid?.Items.Concat(p.ReadyItems()).Where(i=>i.Key==key && i.Owner==0 && (id==0 || i.Id==id))
             .OrderByDescending(i=>i.Issued).FirstOrDefault();
+
+    static string? Reason(Body body,int area,string key)
+    {
+        if(area is <0 or >6 || key is not ("aid" or "splint" or "bandage"))return Changed;
+        if(key=="bandage" && body.Bleeding!=area+1)return "Здесь нет кровотечения.";
+        if(key=="splint" && (area<3 || body.Zones[area]>=45))return "Шина нужна при тяжёлой травме конечности.";
+        if(body.Zones[area]==0 && area>=3 && key=="aid")return "Для этой зоны нужна шина.";
+        return body.Zones[area]==100 && body.Bleeding!=area+1?"Зона в порядке.":null;
+    }
+
+    static double Duration(Player p,Find supply)=>p.Career.HealSeconds(false)+
+        (p.Carriers.Count>0 && p.Grid!.Items.Contains(supply)?.6:0);
+
+    internal static IEnumerable<object> Treatments(Player p)
+    {
+        if(p.Grid==null || p.Down || p.Body is not {} body)yield break;
+        foreach(var supply in p.Grid.Items.Concat(p.ReadyItems()).Where(i=>i.Owner==0 && i.Key is "bandage" or "splint" or "aid"))
+            for(int area=0;area<7;area++)
+                if(Reason(body,area,supply.Key)==null)
+                    yield return new {item=supply.Id,area,supply=supply.Key,duration=Duration(p,supply),
+                        after=Math.Min(100,body.Zones[area]+Body.Restoration(supply.Key)),
+                        stopsBleeding=body.Bleeding==area+1 && supply.Key!="splint"};
+    }
 
     public static string? Self(Player p,Command cmd)
     {
@@ -19,42 +42,53 @@ public static class FieldCare
         string key=cmd.Text;
         if(string.IsNullOrEmpty(key))
         {
-            if(item>0)key=p.Grid.Items.FirstOrDefault(x=>x.Id==item)?.Key??"";
-            else key=body.Bleeding==area+1 && p.Grid.Total("bandage")>0?"bandage":
-                body.Zones[area]==0 && area>=3 && p.Grid.Total("splint")>0?"splint":"aid";
+            if(item>0)key=p.Grid.Items.Concat(p.ReadyItems()).FirstOrDefault(x=>x.Id==item)?.Key??"";
+            else key=body.Bleeding==area+1 && FindSupply(p,"bandage")!=null?"bandage":
+                body.Zones[area]==0 && area>=3 && FindSupply(p,"splint")!=null?"splint":"aid";
         }
-        if(key is not ("aid" or "splint" or "bandage"))return Changed;
-        if(key=="bandage" && body.Bleeding!=area+1)return "Здесь нет кровотечения.";
-        if(key=="splint" && (area<3 || body.Zones[area]>=45))return "Шина нужна при тяжёлой травме конечности.";
-        if(body.Zones[area]==0 && area>=3 && key=="aid")return "Для этой зоны нужна шина.";
-        if(body.Zones[area]==100 && body.Bleeding!=area+1)return "Зона в порядке.";
+        if(Reason(body,area,key) is {} issue)return issue;
         var supply=FindSupply(p,key,item);
         if(supply==null)return "В рюкзаке нет нужного расходника.";
-        p.Action=new Work("treat",p.Id,p.Career.HealSeconds(false)){Item=supply.Id,Supply=key,Area=area};
+        p.Action=new Work("treat",p.Id,Duration(p,supply)){Item=supply.Id,Supply=key,Area=area};
         return null;
     }
 
     public static string Verb(Player q)=>q.Body?.State==Body.Fallen?"revive":
         q.Body?.Bleeding>0?"stabilize":"assist";
 
-    public static string? Assist(Player p,Player q,string verb)
+    internal static Find? PartnerSupply(Player p,string verb,int id=0)=>verb switch
     {
-        if(q.Body is not {} body || body.State==Body.Final || verb!=Verb(q))return Changed;
-        string supply=verb switch{"revive"=>"defib","stabilize"=>p.Grid?.Total("bandage")>0?"bandage":"aid",_=>""};
-        var item=FindSupply(p,supply);
-        if(supply!="" && item==null)return verb=="revive"?"Нужен дефибриллятор.":"Нужен бинт или аптечка.";
-        if(verb=="revive" && body.Revived)return Changed;
+        "revive"=>FindSupply(p,"defib",id),
+        "stabilize"=>FindSupply(p,"bandage",id)??FindSupply(p,"aid",id),
+        _=>null
+    };
+
+    internal static double PartnerSeconds(Player p,string verb)=>p.Career.AidSeconds(verb=="revive"?3.8:1.55);
+
+    internal static string? PartnerReason(Player p,Player q,string verb,Find? supply)
+    {
+        if(q.Body is not {} body || !q.Down || p.Down || p.Grid==null || p.Zone!=q.Zone || q==p)return Changed;
+        if(body.State==Body.Final)return "Напарник погиб. Помощь недоступна.";
+        if(verb!=Verb(q))return Changed;
+        if(verb=="revive" && body.Revived)return "Дефибриллятор уже использован в этом рейде.";
+        if(verb!="assist" && supply==null)return verb=="revive"?"Нужен дефибриллятор.":"Нужен бинт или аптечка.";
+        return null;
+    }
+
+    public static string? Assist(Player p,Player q,string verb,int selected=0)
+    {
+        var item=PartnerSupply(p,verb,selected);
+        if(PartnerReason(p,q,verb,item) is {} issue)return issue;
         p.Dragging=0;
-        p.Action=new Work(verb,q.Id,p.Career.AidSeconds(verb=="revive"?3.8:1.55)){Item=item?.Id??0,Supply=supply};
+        p.Action=new Work(verb,q.Id,PartnerSeconds(p,verb)){Item=item?.Id??0,Supply=item?.Key??""};
         return null;
     }
 
     public static bool Valid(Player p,Player? q,Work a)
     {
-        if(p.Down || p.Grid==null || p.Keys.Run || (a.Item>0 && !p.Grid.Contains(a.Supply,a.Item)))return false;
-        if(a.Verb=="treat")return p.Body!=null && a.Area is >=0 and <7;
-        return q?.Body is {} state && state.State!=Body.Final && q.Down && a.Verb==Verb(q) &&
-            (a.Verb!="revive" || !state.Revived);
+        if(p.Down || p.Grid==null || p.Keys.Run || (a.Item>0 && FindSupply(p,a.Supply,a.Item)==null))return false;
+        if(a.Verb=="treat")return p.Body!=null && Reason(p.Body,a.Area,a.Supply)==null;
+        return q!=null && q.Id==a.Id && PartnerReason(p,q,a.Verb,PartnerSupply(p,a.Verb,a.Item))==null;
     }
 
     public static void Complete(World w,Sector m,Player p,Player? q,Work a)
@@ -62,10 +96,18 @@ public static class FieldCare
         if(!Valid(p,q,a))return;
         if(a.Item>0)
         {
-            if(!ActorActions.Use(p.Grid!,a.Supply,a.Item))return;
+            var source=p.Carriers.Find(c=>c.Contents?.Any(i=>i.Id==a.Item)==true);
+            if(!ActorActions.Use(source==null?p.Grid!:new Backpack{Items=source.Contents!},a.Supply,a.Item))return;
+            p.Quick=p.AccessibleQuick();
             p.Grid!.Sync(p);
         }
-        if(a.Verb=="treat")p.Body!.Apply(p,a.Area,a.Supply);
+        if(a.Verb=="treat")
+        {
+            int before=p.Body!.Zones[a.Area];
+            p.Body.Apply(p,a.Area,a.Supply);
+            p.TreatmentHistory.Add(new(a.Area,a.Supply,a.Item,before,p.Body.Zones[a.Area],w.ShiftTicks));
+            if(p.TreatmentHistory.Count>64)p.TreatmentHistory.RemoveAt(0);
+        }
         else
         {
             var b=q!.Body!;

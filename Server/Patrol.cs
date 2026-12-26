@@ -238,7 +238,7 @@ public sealed partial class Patrol
             t.Rival is {Surrendered:false} r && r.Team==Id && r.PersistentId!=Guid.Empty &&
             Waypoint.At(t).Distance(Stops[reached])<3.12).Select(t=>t.Rival!).ToArray();
         if(reached==0)foreach(var member in present)Departed.Add(member.PersistentId);
-        var shift=new ShiftCycle((double)w.ShiftTicks/ShiftCycle.Frequency);
+        var shift=new ShiftCycle(w.ClockMinutes);
         uint variant=unchecked((uint)(map.LootSeed+Id*37+Laps*11+reached*7+shift.Day));
         Index++;
         // After the opening survey the post stays close to its building.

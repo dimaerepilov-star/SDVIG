@@ -73,23 +73,23 @@ namespace Sdvig.Yard
             Text(579,startY+p.outlet*unit,81,unit,"Выход",17,l.ready?Mint:Hint);
             Text(118,596,537,38,l.running?"Конвейер запущен":l.ready?"Путь собран":!CanTouch?"Просмотр схемы":"Соедини вход с выходом",20,l.ready?Mint:Paper);
             Para(118,643,520,56,l.ready && !InField?"Запуск доступен на месте. Можно отправиться в сектор или дождаться напарника.":
-                !CanTouch?(state.manual?"Для настройки подойди к нужной линии.":"Для настройки подойди к этой линии или вернись на базу."):l.ready?"Для запуска нажми Enter.":"Нажми на секцию, чтобы повернуть её. Подсказка показывает число поворотов.",16);
-            if(Press(118,705,227,47,guide?"H    Без подсказки":"H    Подсказка",false,!l.ready && CanTouch))guide=!guide;
+                !CanTouch?(state.manual?"Для настройки подойди к нужной линии.":"Для настройки подойди к этой линии или вернись на базу."):l.ready?"Для запуска нажми "+Bindings.Hint("start")+".":"Нажми на секцию, чтобы повернуть её. Подсказка показывает число поворотов.",16);
+            if(Press(118,705,227,47,guide?Bindings.Hint("guide")+"    Без подсказки":Bindings.Hint("guide")+"    Подсказка",false,!l.ready && CanTouch))guide=!guide;
             if(InField)
             {
                 if(Press(365,705,267,47,"Запустить линию",true,l.ready && !l.running && CanTouch))StartLine();
             }
             else if(Press(365,705,267,47,"Выйти в сектор",true))Command("deploy",m.id);
-            int remoteCount=InField?0:active.Count(a=>a.zone==m.id);
+            int remoteCount=InField?0:AtlasPositions(m).Count();
             MapPanel(m,674,127,650,remoteCount==0?584:532,InField);
             if(remoteCount>0)
             {
                 int i=0;
-                foreach(var teammate in active.Where(a=>a.zone==m.id))
+                foreach(var teammate in AtlasPositions(m))
                 {
                     var member=state.team.FirstOrDefault(a=>a.id==teammate.id);
                     float step=650f/remoteCount;
-                    if(Tab(674+step*i++,665,step-4,43,(member?.name??"Смена")+"   /   "+Location(teammate,m),follow==teammate.id,15))
+                    if(Tab(674+step*i++,665,step-4,43,(member?.name??"Смена")+"   /   "+AtlasTime(teammate),follow==teammate.id,15))
                         follow=follow==teammate.id?0:teammate.id;
                 }
             }

@@ -160,7 +160,12 @@ public static class Routes
         {
             if(m.Generation is <0 or int.MaxValue || (m.Generation!=0 || m.RefreshPending) &&
                 (w.Rules==null || m.Id<=0 || m.Caches==null))return false;
-            if(m.RefreshPending && !RaidSites.Occupied(w,m))return false;
+            // Older saves could retain both flags while the home supplier
+            // finished an active background errand after the last exit.
+            if(m.RefreshPending && !RaidSites.Occupied(w,m) &&
+                !(m.Region==1 && w.Locker!=null && m.Patrols?.FirstOrDefault() is
+                    {Id:1,Dispatched:true,Errand:{Background:true},Outfitter:{RefreshAfterRun:true,RunResult:"active"}}))
+                return false;
             if(m.Region==0){if(m.Goal=="region" || m.Settlement!=null)return false;continue;}
             if(w.Home==null || m.Id<=0 || m.Goal!="region" || !Known(m.Region) || !seen.Add(m.Region) ||
                 m.Lines.Count!=0 || m.Bays.Count!=0 || m.Passages.Count!=0 || m.Complete || m.Outing!=null ||

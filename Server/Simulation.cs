@@ -13,6 +13,8 @@ public static partial class Simulation
         if(world.Home!=null && world.Online.Count>0)
         {
             world.ShiftTicks++;
+            if(world.Rules is {Mode:>=0} rules)
+                world.CalendarMinutes+=ShiftCycle.DayLength*Step/(rules.DayMinutes*60);
             if(world.Locker!=null)
             {
                 if(world.Rules==null)world.Duty.Advance(world);

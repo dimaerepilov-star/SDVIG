@@ -386,9 +386,15 @@ namespace Sdvig.Yard
 
         public void ToggleSound()
         {
-            muted = !muted;
-            Mix.Mute(muted);
+            PreviewSound(!muted);
             Mix.Save();
+        }
+
+        internal void PreviewSound(bool silent)
+        {
+            if(muted==silent)return;
+            muted=silent;
+            Mix.Mute(muted);
             foreach (var source in sounds) if (source) source.mute = muted;
             if (coop) coop.Mute(muted);
         }

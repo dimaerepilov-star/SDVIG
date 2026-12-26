@@ -15,6 +15,11 @@ public static partial class Salvage
     {
         if(w.Locker is not {} locker || cmd.Stock is not {} a || cmd.Id!=p.Zone || p.Zone<0 || p.Down || p.Action!=null)
             return "Обыск сейчас недоступен.";
+        if(w.Rules!=null && p.Zone==0 && !UI06Atlas.Member(p) &&
+            (a.Box==0 && !InventoryVerb(cmd.Text) || cmd.Text is "transfer" or "airOrder" or "clinicFund" or
+                "clinicCancel" or "clinicFinish" or "clinicTreat" or "track" or "make" or "fund"))
+            return "Нет доступа к общим запасам и проектам.";
+        if(InventoryVerb(cmd.Text))return InventoryCommand(w,p,cmd,a);
         string? error;
         if(p.Zone==0)
         {
@@ -24,7 +29,7 @@ public static partial class Salvage
                 a.Box==-1 && cmd.Text is not ("transfer" or "track" or "buy" or "make");
             if(!personal && a.Ver!=locker.Revision)return Stale;
             bool outfit=w.Rules!=null && cmd.Text is ("wear" or "switchSlot" or "returnPack" or "returnVest" or "returnHelmet" or "returnPouch" or "returnGear");
-            if((personal || outfit || cmd.Text is "transfer" or "unpack" or "unloadAll") && cmd.Rev!=p.BagRevision)return Stale;
+            if((personal || outfit || cmd.Text is "transfer" or "prepare" or "unpack" or "unloadAll") && cmd.Rev!=p.BagRevision)return Stale;
             error=Base(w,p,cmd.Text,a);
             if(error==null)
             {
@@ -40,6 +45,8 @@ public static partial class Salvage
             var sector=w.Maps[p.Zone];
             var bin=Nearby(p,sector);
             if(a.Box!=0 && (bin?.Id!=a.Box || bin.Revision!=a.Ver))return Stale;
+            if(a.Box!=0 && p.SectionSearch && (bin!=p.Inspecting || !bin!.LidOpen || cmd.Text=="takeAll"))
+                return "Сначала открой объект обыска.";
             error=Field(w,p,sector,a.Box==0?null:bin,cmd.Text,a);
             if(error==null)p.Grid.Sync(p);
         }
@@ -62,7 +69,9 @@ public static partial class Salvage
             if(bin==null)return Missing;
             var surrendered=m.Region==1 && bin.Kind=="left" && m.Targets.Any(t=>t.Rival is {Team:1,Surrendered:true} r && r.SurrenderCache==bin.Id)
                 ?bin.Items.FirstOrDefault(i=>i.Assembly):null;
-            var result=ActorActions.Take(bag,bin,a.Ver,verb=="take"?a.Item:null,p.Parcel,w.Rules!=null);
+            int cell=outside==null?-1:bin.Items.TakeWhile(i=>i.Id!=outside.Id)
+                .Count(i=>SectionFor(bin,i)==SectionFor(bin,outside));
+            var result=ActorActions.Take(bag,bin,a.Ver,verb=="take"?a.Item:null,p.Parcel,w.Rules!=null,verb=="take"?a:null);
             if(result!=ActorActions.Pickup.Taken)return result switch
             {
                 ActorActions.Pickup.Unsearched=>"Сначала закончи обыск.",
@@ -70,6 +79,8 @@ public static partial class Salvage
                 ActorActions.Pickup.Full=>Full,
                 _=>Missing
             };
+            if(outside!=null && !bin.Items.Any(i=>i.Id==outside.Id))
+                AnnounceTake(w,m,p,bin,outside,cell);
             if(surrendered!=null && bag.Items.Any(i=>i.Id==surrendered.Id))
                 m.Patrols![0].Record(m,"trophy",p.Id,new(surrendered.Id,null,0,0));
             if(bin.Kind=="airdrop" && m.Air is {} flight)
@@ -157,7 +168,13 @@ public static partial class Salvage
         }
         if(bin.Kind=="airdrop")return "В ящик снабжения нельзя выкладывать вещи.";
         if(bin.Items.Count>=48)return "Ящик заполнен.";
-        return ActorActions.DropOne(bag,bin,inside.Id)?null:Missing;
+        if(!ActorActions.DropOne(bag,bin,inside.Id))return Missing;
+        if(p.SectionSearch && bin.Kind is "pack" or "cabinet" or "case")
+        {
+            if(SectionFor(bin,inside)!="worn")bin.Discovered--;
+            SearchNoise(w,m,bin,inside);
+        }
+        return null;
     }
 
     static string? Base(World w,Player p,string verb,Transfer a)
@@ -165,6 +182,23 @@ public static partial class Salvage
         // Box -1 names the caller's own stash. No command accepts another player's id.
         if(a.Box is not (0 or -1))return Missing;
         var stash=a.Box==-1?p.Stash:w.Locker!.Items;
+        if(w.Rules!=null)
+        {
+            var l=w.Locker!;
+            if((verb=="transfer" && a.Box==-1 || a.Box==0 && verb is ("unpack" or "unloadAll")) && !UI05Storage.Allowed(l,p,1))
+                return "Нет права внесения.";
+            if(a.Box==0 && verb is ("transfer" or "prepare" or "wear" or "recycle" or "install" or "detach" or "plan"))
+            {
+                if(!UI05Storage.Allowed(l,p,verb=="recycle"?8:2))return "Нет права на операцию.";
+                if(l.Data05.Reserved.ContainsKey(a.Item))return "Сначала снимите резерв.";
+            }
+            if(a.Box==0 && verb is ("returnPouch" or "returnPack" or "returnGear" or "returnHelmet" or "returnVest"))
+                return "Снаряжение возвращается в личный схрон.";
+            if(verb is ("transfer" or "recycle" or "detach" or "install" or "plan" or "supply" or "papers") &&
+                stash.Any(i=>(i.Id==a.Item || i.Id==a.Other) && UI05Storage.Locked(l,i)))return "Вещь защищена.";
+            if(verb=="unloadAll" && p.Prepared.Any(i=>UI05Storage.Locked(l,i) || p.Pinned.Contains(i.Id)))return "В рюкзаке есть защищённые вещи.";
+            if(verb=="unpack" && a.Box==0 && p.Prepared.Any(i=>i.Id==a.Item && UI05Storage.Locked(l,i)))return "Вещь защищена.";
+        }
         if(verb is "casePut" or "caseTake")return StashCases.Move(w,p,a,verb=="caseTake");
         if(stash.Any(i=>i.Id==a.Item && StashCases.For(i.Key)!=null))return "Кейс остаётся в личном схроне.";
         if(verb is "unpack" or "arrange")return Unpack(w,p,a,stash,verb=="arrange");
@@ -225,7 +259,7 @@ public static partial class Salvage
                 stash.Remove(item);
                 Locker.Deposit(a.Box==-1?w.Locker!.Items:p.Stash,item);
                 return null;
-            case "prepare":return Prepare(w,p,stash,item);
+            case "prepare":return Prepare(w,p,stash,item,a);
             case "recycle":
                 int value=Goods.LocalBuyback(item);
                 if(value<1 || a.Quantity!=item.Qty)return Stale;
@@ -320,7 +354,8 @@ public static partial class Salvage
         var removed=body.Parts!.Except(plan.Parts).ToArray();
         var used=new List<Find>();
         int load=body.Loaded;
-        foreach(var item in stash.Where(i=>i.Type.Slot>0).OrderByDescending(i=>i.Parts?.Length??1))
+        foreach(var item in stash.Where(i=>i.Type.Slot>0 && !UI05Storage.Locked(locker,i) &&
+            !locker.Data05.Reserved.ContainsKey(i.Id)).OrderByDescending(i=>i.Parts?.Length??1))
         {
             var members=item.Parts??Armory.FromKeys([item.Key]);
             if(!members.All(needed.Contains) || !Components.Matches(plan.Parts,item))continue;

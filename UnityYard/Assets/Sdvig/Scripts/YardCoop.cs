@@ -32,7 +32,7 @@ namespace Sdvig.Yard
 #pragma warning disable 0649 // Filled by JsonUtility from the server.
         [Serializable] class Header { public string type, reason, message, replaceSession; }
         string pendingReplacement;
-        [Serializable] class Person { public int id, zone, credits, joinedOrder; public long wallet; public string name; }
+        [Serializable] class Person { public bool needsCharacter; public int id, zone, credits, joinedOrder; public long wallet; public string name; }
         [Serializable] class Destination { public Person me; }
         [Serializable] class State { public string[] projects; public CampaignData.Ticket duty; public Person me; public Person[] team; public FactoryOrder order; public long balance; public bool manual; }
         [Serializable] class Scene { public int id,seed; public string goal; public float startX, startZ, yaw, pitch; }
@@ -148,7 +148,7 @@ namespace Sdvig.Yard
                 }
                 int test=Array.IndexOf(args,"-campaignTest");
                 if(test<0 && Array.IndexOf(args,"-homeWest")<0 && Array.IndexOf(args,"-quickPlay")<0 ||
-                    test>=0 && test+1<args.Length && (args[test+1]=="menu" || args[test+1]=="hub" ||
+                    test>=0 && test+1<args.Length && (args[test+1]=="menu" || args[test+1]=="hub" || args[test+1]=="ui02" || args[test+1]=="ui02-resume" || RootSlotTest(args[test+1]) ||
                     args[test+1]=="room-host" && Array.IndexOf(args,"-startCoop")>=0))
                 {
                     StartCampaignProof(args);
@@ -169,7 +169,9 @@ namespace Sdvig.Yard
             var root=Path.GetFullPath(Path.Combine(Application.dataPath,".."));
             var exe=Path.Combine(root,"Server","Sdvig.exe");
             if(!File.Exists(exe)){error="Распакуй папку игры целиком. Не найден Server/Sdvig.exe.";if(!front)Open();return false;}
-            expectedWorld=next?.id;
+            expectedWorld=next?.WorldId;
+            if(next!=null && expectedWorld==null)
+            {error="Не удалось проверить идентификатор сохранения.";return false;}
             int port=next!=null && next.Named?next.port:west?8828:8827;
             string folder=Path.Combine(root,"CampaignData");
             int probe=Array.IndexOf(args,"-testPort");
@@ -189,8 +191,27 @@ namespace Sdvig.Yard
                 options=create?" --create-slot "+next.id+" --difficulty "+next.difficulty+(next.keepGear?" --keep-gear":""):
                     " --resume-slot "+next.id;
             }
+            if(next?.rules!=null && (create || editRules && titlePage==TitlePage.Create))
+                options+=" --rules-file \""+Path.Combine(folder,"rules.json")+"\"";
             address="127.0.0.1:"+port;
             string save=Path.Combine(folder,west?"world-17005.json":"world.json");
+            if(next?.Named!=true && !create && options.Length==0)
+            {
+                if(next==null && File.Exists(save))
+                {
+                    try
+                    {
+                        var rootSlot=new WorldSlot{west=west};
+                        ReadSnapshot(rootSlot,save);
+                        expectedWorld=rootSlot.WorldId;
+                    }
+                    catch(Exception ex) when(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+                    {expectedWorld=null;}
+                    if(expectedWorld==null)
+                    {error="Не удалось проверить идентификатор сохранения.";if(!front)Open();return false;}
+                }
+                if(expectedWorld!=null)options=" --resume-slot "+expectedWorld;
+            }
             var launch=new System.Diagnostics.ProcessStartInfo(exe)
             {
                 UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=root,
@@ -201,7 +222,9 @@ namespace Sdvig.Yard
             };
             try
             {
-                using var server=System.Diagnostics.Process.Start(launch);
+                var server=System.Diagnostics.Process.Start(launch);
+                if(campaignTest && (scenario=="ui02" || scenario=="ui02-resume" || RootSlotTest(scenario)))testLocalServer=server;
+                else server?.Dispose();
                 return true;
             }
             catch(Exception e) when(e is IOException || e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception || e is InvalidOperationException)
@@ -301,6 +324,8 @@ namespace Sdvig.Yard
 
         void Leave(string reason=null)
         {
+            opening=null;
+            newHeroRequired=false;
             pendingReplacement=null;
             bool visitor=!string.IsNullOrEmpty(access);
             Drop();
@@ -319,11 +344,28 @@ namespace Sdvig.Yard
             }
         }
 
-        void OnDestroy() { campaignMeasure?.Dispose(); dispatch=false; Drop(); ReleaseConsoleArt(); if(titleFade)Destroy(titleFade); }
+        void OnDestroy() { StopTitleMusic(); campaignMeasure?.Dispose(); dispatch=false; Drop(); ReleaseConsoleArt(); if(titleFade)Destroy(titleFade); }
 
         void OnApplicationFocus(bool focused)
         {
-            if (!focused && Playing && !proof && !campaignTest && !dispatch && (!InGame || game.Captures)) Open();
+            if(!campaignTest)ApplyInputFocus(focused);
+        }
+
+        internal void UI01Focus(bool focused)
+        {
+            if(campaignTest && scenario=="ui01")ApplyInputFocus(focused);
+        }
+
+        void ApplyInputFocus(bool focused)
+        {
+            lostInput=!focused;
+            if(lostInput)
+            {
+                profileBindings?.Cancel();
+                if(InGame)game.StopInput();
+                if(settings.Active){settings.LostFocus();return;}
+            }
+            if (!focused && Playing && !proof && !dispatch && (!InGame || game.Captures)) Open();
         }
 
         public void Mute(bool on)
@@ -343,6 +385,17 @@ namespace Sdvig.Yard
         void Receive(string data)
         {
             var h=JsonUtility.FromJson<Header>(data);
+            if(campaignTest && isolatedCampaignProof && h.type=="operation" && data.Contains("ui05-final-confirm"))
+            {
+                if(loseReply05)
+                {
+                    loseReply05=false;
+                    Debug.Log("[UI05] discard published reply before game handles it");
+                    Retry();
+                    return;
+                }
+                replayAck05=true;
+            }
             if(ReceiveCampaignMeasure(h.type,data))return;
             if (accepted && socket.MainGame && ReceiveRoom(h.type,data))return;
             if (accepted && socket.MainGame)
@@ -351,6 +404,14 @@ namespace Sdvig.Yard
                 {
                     var arrival=JsonUtility.FromJson<Destination>(data);
                     measuredActor=arrival.me.id;
+                    RememberLocal(arrival.me);
+                    if(arrival.me.needsCharacter)
+                    {
+                        if(!newHeroRequired){newHeroName="";walk.Capture(false);clearFocus=true;}
+                        rename=null;
+                    }
+                    else if(newHeroRequired)walk.Capture(!menu && (!InGame || game.Captures));
+                    newHeroRequired=arrival.me.needsCharacter;
                     if (arrival.me.zone!=Campus)
                     {
                         if (dispatch) CloseDispatch();
@@ -362,7 +423,8 @@ namespace Sdvig.Yard
                             ClearVisitors();
                             help=hidden=false;
                         }
-                        connected=true; retries=0;
+                        if(retries>0)Tell("Соединение восстановлено"+(retryPlace05!=null && retryZone05!=arrival.me.zone?" · район изменился":""));
+                        connected=true; retries=0;retryPlace05=null;
                         if (!string.IsNullOrEmpty(rename) && rename!=arrival.me.name) CommandToServer("rename",text:rename);
                         rename=null;
                     }
@@ -403,7 +465,7 @@ namespace Sdvig.Yard
                         Retry();
                         return;
                     }
-                    Leave(h.reason=="access" || h.reason=="closed" ? "Приглашение устарело. Попроси друга скопировать новое в меню F2." :
+                    Leave(h.reason=="access" || h.reason=="closed" ? "Приглашение устарело. Попроси друга скопировать новое в меню "+bindings.Hint("menu")+"." :
                           h.reason=="version" ? "Нужна та же версия игры, что и у друга." :
                           h.reason=="busy" ? "Профиль занят. Выберите другой номер." : "Все четыре места заняты.");
                     return;
@@ -520,8 +582,16 @@ namespace Sdvig.Yard
             }
         }
 
+        string retryPlace05;
+        int retryZone05;
         void Retry()
         {
+            if(game?.state?.me is {} me)
+            {
+                retryZone05=me.zone;
+                retryPlace05=me.zone>0?"Район "+me.zone:"База";
+            }
+            walk.Capture(false);
             Drop();
             room=null;
             waitingRoom=false;
@@ -545,12 +615,15 @@ namespace Sdvig.Yard
             catch (Exception ex) when (ex is ArgumentException || ex is NullReferenceException)
             { Debug.LogWarning("[YardNet] Invalid packet "+ex.GetType().Name); Leave(YardSocket.WrongWorld); }
             if (socket==null) return;
-            if (socket.Closed && socket.Error!=null) Leave(socket.Error);
+            if (socket.Closed && socket.Error!=null)
+                Leave(socket.Error==YardSocket.InviteRequired?
+                    "Нужно полное приглашение. Меню смены открывается через "+bindings.Hint("menu")+".":socket.Error);
             else if (socket.Closed || Time.unscaledTime>deadline)
             {
                 if (lastWorld==null && retries>=2 || retries>=9)
-                    Leave(string.IsNullOrEmpty(access)?"Сервер недоступен. Проверь папку игры и запущенные версии.":
-                        "Нет связи. Проверьте общую сеть и попроси друга открыть вход в меню F2.");
+                    Leave(opening!=null && lastWorld==null?"Мир не открыт. Проверь совпадение идентификаторов JSON и SQLite и целостность сохранения.":
+                        string.IsNullOrEmpty(access)?"Сервер недоступен. Проверь папку игры и запущенные версии.":
+                        "Нет связи. Проверьте общую сеть и попроси друга открыть вход в меню "+bindings.Hint("menu")+".");
                 else Retry();
             }
         }
@@ -610,18 +683,23 @@ namespace Sdvig.Yard
         void Update()
         {
             if(pendingReplacement!=null)return;
+            if(Active && ReadControls())
+            {
+                if(Playing){Poll();if(accepted && socket?.MainGame==true)UpdateRoom();}
+                return;
+            }
             if(isolatedCampaignProof)SampleFrames();
             campaignMeasure?.Tick(measuredActor,accepted && socket?.MainGame==true && !socket.Closed,SendCampaignProbe);
             if(front)
             {
                 if(campaignTest)CampaignWatch();
-                if(KeyDown(KeyCode.Escape))BackToTitle();
+                TitleInput();
                 return;
             }
             if (!Active || opened==Time.frameCount) return;
-            if (!walk.AutomatedInput && !dispatch && (Input.GetKeyDown(KeyCode.F2) || (menu || !InGame) && Input.GetKeyDown(KeyCode.Escape)))
+            if ((!walk.AutomatedInput || ui01Keys!=null) && !dispatch && (bindings.Down("menu") || (menu || !InGame) && escape))
             {
-                if (menu) Resume(); else Open();
+                if (menu) Resume(); else {if(InGame)game.StopInput();Open();}
                 return;
             }
             if (proof) ProofWatch();
@@ -629,8 +707,8 @@ namespace Sdvig.Yard
             Poll();
             if (accepted && socket?.MainGame==true) UpdateRoom();
             if (campaignTest) CampaignWatch();
-            if (!Ready) return;
-            if (InGame) { game.Update(menu || campaignTest && testKey==KeyCode.None); return; }
+            if (!Ready || newHeroRequired) return;
+            if (InGame) { game.Update(menu || campaignTest && testKey==KeyCode.None && ui01Keys==null); return; }
             if (!menu && !dispatch && LocalYard==Campus && Station==0 && KeyDown(KeyCode.Y))
             {
                 CommandToServer("travel",1);
@@ -641,13 +719,13 @@ namespace Sdvig.Yard
                 EnterBase();
                 return;
             }
-            if (!menu && !proof && (!campaignTest || testKey!=KeyCode.None) && (ModernHub || !DispatchInput()))
+            if (!menu && !proof && (!campaignTest || testKey!=KeyCode.None || ui01Keys!=null) && (ModernHub || !DispatchInput()))
             {
                 if (!ModernHub && walk.Job!=null && KeyDown(KeyCode.Q)) { inspection=!inspection; hidden=false; }
                 if (KeyDown(KeyCode.F1)) { hidden=false; help=!help; }
                 if (KeyDown(KeyCode.H)) ToggleHud();
                 if (KeyDown(KeyCode.M)) walk.ToggleSound();
-                if (KeyDown(KeyCode.V)) firstPerson=!firstPerson;
+                firstPerson=true;
                 if(!walk.supply.Inspecting)
                 {
                     if(KeyDown(KeyCode.C))CommandToServer("crouch",LocalYard);
@@ -674,11 +752,15 @@ namespace Sdvig.Yard
                     }
                     if (KeyDown(KeyCode.R) && Done()==3) CommandToServer("nextRound");
                 }
-                if(walk.AutomatedInput)return;
-                if(!walk.supply.Inspecting)
+                if(walk.AutomatedInput && ui01Keys==null)return;
+                if(!walk.AutomatedInput && !walk.supply.Inspecting)
                 {
-                    heading+=Input.GetAxisRaw("Mouse X")*2.15f;
-                    tilt=Mathf.Clamp(tilt-Input.GetAxisRaw("Mouse Y")*2.15f,firstPerson?-82f:-22f,firstPerson?82f:65f);
+                    bool free=bindings.Held("view");
+                    var delta=bindings.Current.camera.Delta(Camera03.Read(),free,false,null);
+                    delta.x+=((bindings.Held(KeyCode.RightArrow)?1:0)-(bindings.Held(KeyCode.LeftArrow)?1:0))*Time.deltaTime*93;
+                    delta.y+=((bindings.Held(KeyCode.DownArrow)?1:0)-(bindings.Held(KeyCode.UpArrow)?1:0))*Time.deltaTime*70;
+                    if(free)hubHead03=Camera03.Head(hubHead03+delta,tilt);
+                    else {hubHead03=Vector2.zero;heading+=delta.x;tilt=Mathf.Clamp(tilt+delta.y,-82f,82f);}
                 }
             }
             if (Time.unscaledTime<nextInput) return;
@@ -687,12 +769,12 @@ namespace Sdvig.Yard
             input.forward=input.right=0;
             input.run=false;
             if (proof) DriveProof(input);
-            else if (campaignTest) CampaignMove(input);
-            else if (!walk.AutomatedInput && !menu && !dispatch && !MenuChanged)
+            else if (campaignTest && ui01Keys==null) CampaignMove(input);
+            else if ((!walk.AutomatedInput || ui01Keys!=null) && !menu && !dispatch && !MenuChanged)
             {
-                input.forward=(Input.GetKey(KeyCode.W)?1:0)-(Input.GetKey(KeyCode.S)?1:0);
-                input.right=(Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0);
-                input.run=self.stance==0 && (Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift));
+                input.forward=(bindings.Held(KeyCode.W)?1:0)-(bindings.Held(KeyCode.S)?1:0);
+                input.right=(bindings.Held(KeyCode.D)?1:0)-(bindings.Held(KeyCode.A)?1:0);
+                input.run=self.stance==0 && (bindings.Held(KeyCode.LeftShift)||bindings.Held(KeyCode.RightShift));
             }
             input.yaw=heading*Mathf.Deg2Rad;
             input.pitch=-tilt*Mathf.Deg2Rad;
@@ -704,7 +786,7 @@ namespace Sdvig.Yard
         {
             if (!outfits) { Tell("Для смены одежды нужен сервер 0.3"); return; }
             if (coat) CommandToServer("jacket",self.jacket?0:1);
-            else if(self.packWidth>0)Tell("Рюкзак   /   "+(self.packWidth==6?30:self.packWidth*4)+" яч.    На базе нажми Tab");
+            else if(self.packWidth>0)Tell("Рюкзак   /   "+(self.packWidth==6?30:self.packWidth*4)+" яч.    На базе нажми "+bindings.Hint("pack"));
             else CommandToServer("bag",self.backpack?0:1);
         }
 
@@ -721,12 +803,19 @@ namespace Sdvig.Yard
             foreach (var actor in crew) actor.Render(Time.unscaledDeltaTime);
             attendant?.Render(Time.unscaledDeltaTime);
             foreach(var worker in hosts)worker?.Render(Time.unscaledDeltaTime);
-            var turn=Quaternion.Euler(tilt,heading,0);
-            if (firstPerson) walk.view.transform.SetPositionAndRotation(own.Position+Vector3.up*own.Eye+CameraLead,turn);
-            bool behind=!firstPerson && walk.Follow(own.Position+Vector3.up*((own.Eye-1.63f)*.68f),turn,true)>(NearDesk>0?(own.Visible?1.86f:2.08f):.72f);
+            firstPerson=true;
+            var camera03=bindings.Current.camera;
+            walk.view.fieldOfView=camera03.VerticalFov;
+            if(menu || dispatch || settings.Active || !bindings.Held("view"))hubHead03=Vector2.zero;
+            bool walking03=!own.Airborne && (own.GloveMotion=="walk" || own.GloveMotion=="run");
+            float swing03=walking03?1f:0f;
+            hubStride03=(hubStride03+Time.unscaledDeltaTime*own.Cycles*2*Mathf.PI)%(2*Mathf.PI);
+            var turn=Quaternion.Euler(tilt+hubHead03.y,heading+hubHead03.x,camera03.Roll(hubStride03,swing03));
+            var bob03=Quaternion.Euler(0,heading,0)*camera03.Bob(hubStride03,swing03);
+            walk.view.transform.SetPositionAndRotation(own.Position+Vector3.up*own.Eye+CameraLead+bob03,turn);
             bool close=walk.supply.Inspect(walk.view,AtCase && !menu && !dispatch,
-                walk.AutomatedInput ? examine : Input.GetMouseButton(1),own.Jacket);
-            own.Visible=behind && !close;
+                walk.AutomatedInput ? examine : bindings.Held(KeyCode.Mouse1),own.Jacket);
+            own.Visible=false;
             // A second visitor standing at the same tray can otherwise cover the close-up.
             foreach (var actor in crew)
                 if (actor!=own) actor.Visible=!close || (actor.Position-walk.supply.transform.position).sqrMagnitude>4f;

@@ -75,6 +75,7 @@ public static class LoadoutDraft
     sealed record Plan(Quote Summary,Find? Item,List<Find> Personal,List<Find> Common);
     static Plan Prepare(World w,Player p,bool allowShared)
     {
+        allowShared &= UI06Atlas.Member(p);
         var parts=Table(w,p);
         var locker=w.Locker!;
         var personal=new List<Find>();
@@ -129,6 +130,9 @@ public static class LoadoutDraft
         const string changed="Расчёт изменился. Проверь чертёж ещё раз.";
         if(selection is not {Box:0 or -1} a || p.Zone!=0 || p.Draft==null || w.Locker is not {} locker)return changed;
         var plan=Prepare(w,p,a.Box==0);
+        if(plan.Common.Count>0 && (!UI05Storage.Allowed(locker,p,4) ||
+            plan.Common.Any(i=>locker.Data05.Reserved.ContainsKey(i.Id))))return "Общие материалы недоступны.";
+        if(plan.Personal.Any(i=>UI05Storage.Locked(locker,i)))return "Вещь защищена.";
         var q=plan.Summary;
         if(q.Bag!=a.Other || q.Ver!=a.Ver || q.SourceId!=a.Item || q.Cost!=a.Quantity)return changed;
         if(q.Reason!="")return q.Reason;

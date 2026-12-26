@@ -33,7 +33,6 @@ namespace Sdvig.Yard
             var parts=order.needs??Array.Empty<Ingredient>();
             int rows=parts.Length+(order.missingCost>0?1:0);
             float h=61+Mathf.Max(1,rows)*34;
-            usedLabels[labelCount++]=new Rect(16,148,365,h+18);
             Fill(23,157,351,h,Glass);
             Text(42,163,311,39,"Смене   /   "+order.name,17,Amber);
             Fill(43,202,310,1,Rule);

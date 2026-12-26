@@ -23,6 +23,8 @@ namespace Sdvig.Yard
         {
             public int online,id;
             public long shiftTicks;
+            public double calendarMinutes;
+            public int dayMinutes;
             public bool saving;
             public Person[] team;
         }
@@ -79,7 +81,9 @@ namespace Sdvig.Yard
             LoadInvitationHistory();
             if(code.Length==0 && invitationHosts.Contains(endpoint))
             {error="Для входа из истории нужно действующее приглашение.";return;}
+            if(code.Length==0){error="Нужен адрес с действующим кодом приглашения.";return;}
             if(Playing)Leave();
+            loadingWorld="Мир друга";
             expectedWorld=null;
             address=raw;
             Join();
@@ -131,7 +135,7 @@ namespace Sdvig.Yard
                 {
                     latency=Mathf.Max(1,Mathf.RoundToInt((Time.realtimeSinceStartup-pingStart)*1000));
                     online=reply.online;
-                    atmosphere?.Synchronize(reply.shiftTicks,latency);
+                    atmosphere?.Synchronize(reply.shiftTicks,latency,reply.calendarMinutes,reply.dayMinutes);
                     if(reply.team!=null)roster=reply.team;
                     saveOk=reply.saving;
                 }

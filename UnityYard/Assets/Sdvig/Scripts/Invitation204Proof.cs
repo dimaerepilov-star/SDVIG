@@ -11,7 +11,8 @@ namespace Sdvig.Yard
         {
             var args=Environment.GetCommandLineArgs();
             int marker=Array.IndexOf(args,"-invitationDir");
-            CheckCampaign(Application.isBatchMode &&
+            bool ui02Pair=Array.IndexOf(args,"-ui02Pair")>=0;
+            CheckCampaign((Application.isBatchMode || ui02Pair) &&
                 walk.AutomatedInput && marker>=0 && marker+1<args.Length,
                 "204 isolated invitation client");
             if(testingDone)yield break;
@@ -47,6 +48,20 @@ namespace Sdvig.Yard
                 if(testingDone)yield break;
                 yield return Until(()=>roster.Length==2 && online==2,"204 host sees two connected players");
                 if(testingDone)yield break;
+                string previous=room.invitation;
+                if(ui02Pair)yield return PressAt(540,430);else RequestRoom("revoke");
+                yield return Until(()=>!Sharing && room?.address==ShiftAddress.Local && !waitingRoom,"204 revoke keeps listener");
+                if(testingDone)yield break;
+                Signal("revoked-live");
+                yield return Wait("old-rejected");
+                if(testingDone)yield break;
+                if(ui02Pair)yield return PressAt(540,496);else RequestRoom("open");
+                yield return Until(()=>Sharing && room.invitation!=previous,"204 renewed invitation during active session");
+                if(testingDone)yield break;
+                roster=Array.Empty<Person>();
+                nextPing=0;
+                yield return Until(()=>roster.Length==2 && online==2,"204 partner still online after renewal");
+                if(testingDone)yield break;
                 Leave();
                 Signal("host-left");
                 FinishCampaign();
@@ -73,7 +88,7 @@ namespace Sdvig.Yard
             if(scenario=="invitation204-first")
             {
                 yield return Enter(endpoint);
-                yield return Until(()=>!Playing && error!=null && error.Contains("полное приглашение"),"204 address alone rejected");
+                yield return Until(()=>!Playing && error!=null && error.Contains("действующим кодом"),"204 address alone rejected");
                 if(testingDone)yield break;
                 string wrong=(current[0]=='A'?"B":"A")+current.Substring(1);
                 foreach(var candidate in new[]{wrong,revokedCode})
@@ -105,6 +120,15 @@ namespace Sdvig.Yard
                 CheckCampaign(!Playing,"204 displaced client cannot silently take back session");
                 if(testingDone)yield break;
                 Signal("displaced");
+                yield return Wait("revoked-live");
+                if(testingDone)yield break;
+                ChooseHistory();VisitShift();
+                CheckCampaign(!Playing && error?.Contains("истории")==true,"204 revoked history cannot continue");
+                if(testingDone)yield break;
+                yield return Enter(links[1]);
+                yield return Until(()=>!Playing && error?.Contains("устарело")==true,"204 live revoked code rejected before busy replacement");
+                if(testingDone)yield break;
+                Signal("old-rejected");
                 FinishCampaign();
                 yield break;
             }

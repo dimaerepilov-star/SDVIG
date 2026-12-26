@@ -18,7 +18,7 @@ namespace Sdvig.Yard
 
         void OnGUI()
         {
-            if(isolatedCampaignProof)
+            if(isolatedCampaignProof && scenario?.StartsWith("ui05-",System.StringComparison.Ordinal)!=true && scenario!="ui01" && scenario?.StartsWith("ui04-",System.StringComparison.Ordinal)!=true)
             {
                 DrawIsolatedPatrolCaption();
                 return;
@@ -43,10 +43,18 @@ namespace Sdvig.Yard
                 proofCaptionPaintFrame=Time.frameCount;
         }
 
+        bool EntryChrome=>front || menu || newHeroRequired || pendingReplacement!=null || Playing && !Ready;
+
         void DrawGameUI()
         {
+            if(!settings.Active && Active && directory!=null)settings.CursorScale(bindings.Current.cursor);
+            if(settings.Active)
+            {
+                if(scenario=="ui01" || campaignTest && (HudLayout.Editing || optics03))DrawUI01Settings();else settings.Draw();
+                return;
+            }
             if (!walk || (!Active && !dispatch && (!walk.ShowOrders || hidden))) return;
-            if (InGame && !menu) { game.Draw(); return; }
+            if (InGame && !menu && !newHeroRequired) { game.Draw(); return; }
             label ??= new GUIStyle(GUI.skin.label) { font=walk.lettering,richText=false,
                 padding=new RectOffset(),clipping=TextClipping.Clip,wordWrap=false };
             edit ??= new GUIStyle(GUI.skin.textField) { font=walk.lettering,fontSize=17,richText=false,
@@ -62,6 +70,7 @@ namespace Sdvig.Yard
             height=Screen.height/ui;
             GUI.matrix=Matrix4x4.Scale(new Vector3(ui,ui,1f));
             if(pendingReplacement!=null)DrawReplacement();
+            else if(newHeroRequired && !menu)DrawNewHero();
             else if(front)DrawTitle();
             else if (dispatch && walk.Job!=null) DispatchPanel();
             else if (!Active) SoloShift();
@@ -81,11 +90,32 @@ namespace Sdvig.Yard
             else if (Ready) { if (!hidden) Hud(); }
             else if (Playing)
             {
-                Rect r=new Rect((width-468)*.5f,height-122,468,84);
-                Fill(r,Ink);
-                Text(r.x+22,r.y+11,427,30,retries==0?"Подключение":"Восстанавливаем соединение",20,Amber);
-                Text(r.x+22,r.y+44,425,24,(retries==0?"Проверяем профиль":"Попытка "+retries)+"      /      F2   Меню",15,Paper);
+                Event retryEvent=null;
+                if(campaignTest && proofClick!=null && Event.current.type==EventType.Layout && retries>0)
+                {
+                    retryEvent=Event.current;
+                    Event.current=proofClick;proofClick=null;
+                    Event.current.mousePosition=proofPosition;
+                }
+                DrawEntryProgress();
+                Rect r=new Rect((width-468)*.5f,height-(retries>0?218:122),468,retries>0?180:84);
+                Fill(r,EntryPalette.Panel);
+                Text(r.x+22,r.y+11,427,30,retries==0?"Подключение":"Восстанавливаем соединение",20,EntryPalette.Accent);
+                if(retries>0)
+                {
+                    Text(r.x+22,r.y+74,425,26,(retryPlace05??"Место неизвестно")+" · состояние уточняется",15,EntryPalette.Secondary);
+                    if(Button(new Rect(r.x+22,r.y+114,204,44),"Повторить сейчас"))
+                    {
+                        if(socket!=null)Drop();
+                        nextTry=Time.unscaledTime;
+                        if(campaignTest)Debug.Log("[UI05] retry now pressed");
+                    }
+                    if(Button(new Rect(r.x+242,r.y+114,204,44),"Главное меню"))Leave("Подключение отменено");
+                }
+                if(retryEvent!=null)Event.current=retryEvent;
+                Text(r.x+22,r.y+44,425,24,(retries==0?"Проверяем профиль":"Попытка "+retries)+"      /      "+bindings.Hint("menu")+"   Меню",15,EntryPalette.Text);
             }
+            activeEntry=GUI.GetNameOfFocusedControl()??"";
             GUI.matrix=saved;
         }
 
@@ -99,7 +129,7 @@ namespace Sdvig.Yard
         void Text(float x,float y,float w,float h,string text,int size,Color color,TextAnchor anchor=TextAnchor.MiddleLeft)
         {
             label.fontSize=size;
-            label.normal.textColor=color;
+            label.normal.textColor=EntryChrome && color!=Warn && color!=Good?EntryPalette.Glyph(color):color;
             label.alignment=anchor;
             GUI.Label(new Rect(x,y,w,h),text,label);
         }
@@ -107,15 +137,26 @@ namespace Sdvig.Yard
         bool Button(Rect r,string text,bool hot=false)
         {
             bool over=r.Contains(Event.current.mousePosition);
-            Fill(r,hot?(over?Paper:Amber):(over?new Color(.31f,.38f,.34f):Field));
-            Text(r.x,r.y,r.width,r.height,text,16,hot?Ink:Paper,TextAnchor.MiddleCenter);
+            if(EntryChrome)
+            {
+                Fill(r,hot?EntryPalette.Accent:over?EntryPalette.Line:EntryPalette.Panel);
+                if(over || menu)Fill(new Rect(r.x,r.yMax-2,r.width,2),over?EntryPalette.Accent:EntryPalette.Line);
+                Text(r.x,r.y,r.width,r.height,text,16,hot?EntryPalette.Background:EntryPalette.Text,TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                Fill(r,hot?(over?Paper:Amber):(over?new Color(.31f,.38f,.34f):Field));
+                Text(r.x,r.y,r.width,r.height,text,16,hot?Ink:Paper,TextAnchor.MiddleCenter);
+            }
             return GUI.Button(r,GUIContent.none,GUIStyle.none);
         }
 
         string Entry(Rect r,string name,string value,int limit)
         {
-            Fill(r,Field);
-            if (GUI.GetNameOfFocusedControl()==name) Fill(new Rect(r.x,r.yMax-2,r.width,2),Amber);
+            Fill(r,EntryChrome?EntryPalette.Panel:Field);
+            if (GUI.GetNameOfFocusedControl()==name) Fill(new Rect(r.x,r.yMax-2,r.width,2),EntryChrome?EntryPalette.Accent:Amber);
+            edit.normal.textColor=edit.focused.textColor=edit.hover.textColor=edit.active.textColor=
+                EntryChrome?EntryPalette.Glyph(EntryPalette.Text):Paper;
             GUI.SetNextControlName(name);
             return GUI.TextField(r,value,limit,edit);
         }
@@ -126,6 +167,8 @@ namespace Sdvig.Yard
             label??=new GUIStyle(GUI.skin.label){font=walk.lettering,richText=false,
                 padding=new RectOffset(),clipping=TextClipping.Clip,wordWrap=false};
             var mix=walk.Mix;
+            Color primary=EntryChrome?EntryPalette.Text:Paper,secondary=EntryChrome?EntryPalette.Secondary:Faint,
+                active=EntryChrome?EntryPalette.Accent:Amber,track=EntryChrome?EntryPalette.Line:Field;
             var e=Event.current;
             void Row(YardMix.Bus? bus,string title,int index)
             {
@@ -160,12 +203,12 @@ namespace Sdvig.Yard
                 }
                 if((minus || plus) && !walk.Muted)
                     Click(1);
-                Text(x,top,124,39,title,bus.HasValue?16:14,Paper);
+                Text(x,top,124,39,title,bus.HasValue?16:14,primary);
                 float point=Mathf.Lerp(start,end,value*.01f);
-                Fill(new Rect(start,top+17,end-start,5),Field);
-                Fill(new Rect(start,top+17,point-start,5),walk.Muted && bus.HasValue?Faint:Amber);
-                Fill(new Rect(point-5,top+8,10,23),focused||hover?Paper:Amber);
-                Text(end+56,top,70,39,value+" %",16,value>0?Paper:Faint,TextAnchor.MiddleRight);
+                Fill(new Rect(start,top+17,end-start,5),track);
+                Fill(new Rect(start,top+17,point-start,5),walk.Muted && bus.HasValue?secondary:active);
+                Fill(new Rect(point-5,top+8,10,23),focused||hover?primary:active);
+                Text(end+56,top,70,39,value+" %",16,value>0?primary:secondary,TextAnchor.MiddleRight);
             }
             Row(YardMix.Bus.Master,"Общая",0);
             Row(YardMix.Bus.Steps,"Шаги",1);
@@ -195,7 +238,7 @@ namespace Sdvig.Yard
         {
             if (AtCase && walk.supply.Inspecting && !help)
             {
-                Banner(walk.supply.InspectionPrompt+(CanUnload?"    /    T  На склад":""),height-62,Amber);
+                Banner(walk.supply.InspectionPrompt.Replace("E  ",HubKey(KeyCode.E)+"  ")+(CanUnload?"    /    "+HubKey(KeyCode.T)+"  На склад":""),height-62,Amber);
                 return;
             }
             int done=ModernHub?0:Done();
@@ -293,48 +336,52 @@ namespace Sdvig.Yard
             {
                 bool showCase=walk.ServiceVisible;
                 Fill(new Rect(22,208,313,LocalYard==Campus?(showCase?515:466):(showCase?436:413)),Ink);
-                string[] bindings={"WASD","Shift","Пробел","C / Z","V","F","J","B","N","E","ПКМ","Tab","Q","F3","R","M","H","F2 / Esc"};
+                string[] shortcuts={HubKey(KeyCode.W)+" "+HubKey(KeyCode.A)+" "+HubKey(KeyCode.S)+" "+HubKey(KeyCode.D),
+                    HubKey(KeyCode.LeftShift),HubKey(KeyCode.Space),HubKey(KeyCode.C)+" / "+HubKey(KeyCode.Z),
+                    HubKey(KeyCode.V),HubKey(KeyCode.F),HubKey(KeyCode.J),HubKey(KeyCode.B),HubKey(KeyCode.N),
+                    HubKey(KeyCode.E),HubKey(KeyCode.Mouse1),HubKey(KeyCode.Tab),HubKey(KeyCode.Q),HubKey(KeyCode.F3),
+                    HubKey(KeyCode.R),HubKey(KeyCode.M),HubKey(KeyCode.H),HubKey(KeyCode.F2)+" / Esc"};
                 string[] descriptions={"Ходьба","Бег","Прыжок","Присесть / лечь",firstPerson?"Вид от третьего лица":"Вид от первого лица",
                     LocalYard==Campus?"Служба / сдать у КПП":attendant!=null?"Приветствие / сдать у КПП":"Помахать рукой",own.Jacket?"Снять куртку":"Надеть куртку",self?.packWidth>0?"Вместимость рюкзака":own.Backpack?"Снять рюкзак":"Надеть рюкзак",
                     own.IsForeman?"Выбрать рабочего":"Выбрать мастера",walk.ServiceVisible?"Линия, ящик или точка":"Линия или точка","Рассмотреть вещи","Пульт и карта смены","Заказ или обход",
                     walk.ServiceVisible?"Вид ворот и ящика":"Вид ворот","Повторить после обхода",walk.Muted?"Включить звук":"Выключить звук","Скрыть панели","Сетевое меню"};
                 int row=219;
-                for (int i=0;i<bindings.Length;i++)
+                for (int i=0;i<shortcuts.Length;i++)
                 {
-                    if(!showCase && bindings[i]=="ПКМ")continue;
-                    Text(40,row,76,25,bindings[i],15,Amber);
+                    if(!showCase && i==10)continue;
+                    Text(40,row,76,25,shortcuts[i],15,Amber);
                     Text(116,row,216,25,descriptions[i],14,Paper);
                     row+=23;
                 }
                 if(LocalYard==Campus)
                 {
                     row+=2;
-                    Text(40,row,76,25,"G",15,Amber);
+                    Text(40,row,76,25,HubKey(KeyCode.G),15,Amber);
                     Text(116,row,216,25,"У КПП   /   Войти на базу",14,Paper);
                     row+=26;
                     if(showCase)
                     {
-                        Text(40,row,76,25,"T",15,Amber);
+                        Text(40,row,76,25,HubKey(KeyCode.T),15,Amber);
                         Text(116,row,216,25,"Из ящика 17 на склад",14,Paper);
                         row+=26;
                     }
-                    Text(40,row,76,25,"Y",15,Amber);
+                    Text(40,row,76,25,HubKey(KeyCode.Y),15,Amber);
                     Text(116,row,216,25,"У КПП   /   На Окраину",14,Paper);
                 }
             }
-            string prompt=walk.Job!=null && Station>=0?StationHint()+"      Tab   Карта      Q   Заказ / обход":
-                AtCase?walk.supply.Prompt:
-                near!=null?"E     Проверить   /   "+near.name:
-                OnOrders?"Tab   Карта и линии       Q   Обход       F1   Клавиши       F2   Сеть":
-                done==3?"R     Начать новый обход      Q   Заказ":walk.Job!=null?"Tab   Карта       Q   Заказ       F1   Клавиши       F2   Сеть":
-                "V   Камера       F   Помахать       F1   Клавиши       F2   Сеть";
-            if (LocalYard==Campus && Station==0) prompt="G   База       Y   На окраину       E   Пульт КПП       Tab   Карта";
+            string prompt=walk.Job!=null && Station>=0?StationHint()+"      "+HubKey(KeyCode.Tab)+"   Карта      "+HubKey(KeyCode.Q)+"   Заказ / обход":
+                AtCase?walk.supply.Prompt.Replace("E   ",HubKey(KeyCode.E)+"   "):
+                near!=null?HubKey(KeyCode.E)+"     Проверить   /   "+near.name:
+                OnOrders?HubKey(KeyCode.Tab)+"   Карта и линии       "+HubKey(KeyCode.Q)+"   Обход       "+HubKey(KeyCode.F1)+"   Клавиши       "+HubKey(KeyCode.F2)+"   Сеть":
+                done==3?HubKey(KeyCode.R)+"     Начать новый обход      "+HubKey(KeyCode.Q)+"   Заказ":walk.Job!=null?HubKey(KeyCode.Tab)+"   Карта       "+HubKey(KeyCode.Q)+"   Заказ       "+HubKey(KeyCode.F1)+"   Клавиши       "+HubKey(KeyCode.F2)+"   Сеть":
+                HubKey(KeyCode.V)+"   Камера       "+HubKey(KeyCode.F)+"   Помахать       "+HubKey(KeyCode.F1)+"   Клавиши       "+HubKey(KeyCode.F2)+"   Сеть";
+            if (LocalYard==Campus && Station==0) prompt=HubKey(KeyCode.G)+"   База       "+HubKey(KeyCode.Y)+"   На окраину       "+HubKey(KeyCode.E)+"   Пульт КПП       "+HubKey(KeyCode.Tab)+"   Карта";
             if(NearDuty && state.duty!=null && !state.duty.paid)
-                prompt=state.duty.have>=state.duty.qty?"F    Сдать со склада    /    "+state.duty.name+" ×"+state.duty.qty+"    "+Rubles.Gain(state.duty.reward):
+                prompt=state.duty.have>=state.duty.qty?HubKey(KeyCode.F)+"    Сдать со склада    /    "+state.duty.name+" ×"+state.duty.qty+"    "+Rubles.Gain(state.duty.reward):
                     "Дежурный    /    Доставь на склад    "+state.duty.name+" ×"+state.duty.qty;
-            if(NearDesk>0)prompt="F    "+HubStop.At(NearDesk,walk.West).Name;
+            if(NearDesk>0)prompt=HubKey(KeyCode.F)+"    "+HubStop.At(NearDesk,walk.West).Name;
             Banner(prompt,height-72,near!=null || (walk.Job!=null && Station>=0) || (!OnOrders && done==3)?Amber:Paper);
-            if (AtCase && walk.supply.Open) Banner(walk.supply.Contents+(CanUnload?"     T   На склад":""),height-121,Amber);
+            if (AtCase && walk.supply.Open) Banner(walk.supply.Contents+(CanUnload?"     "+HubKey(KeyCode.T)+"   На склад":""),height-121,Amber);
             else if (!string.IsNullOrEmpty(hint) && Time.unscaledTime<hintUntil) Banner(hint,height-121,Amber);
         }
 
@@ -342,41 +389,43 @@ namespace Sdvig.Yard
         {
             if(help)
             {
-                Fill(new Rect(22,22,308,353),Ink);
+                Fill(new Rect(22,22,540,353),Ink);
                 int y=34;
                 void Row(string key,string action)
                 {
-                    Text(39,y,82,26,key,15,Amber);
-                    Text(121,y,198,26,action,14,Paper);
+                    Text(39,y,300,26,key,15,Amber);
+                    Text(343,y,208,26,action,14,Paper);
                     y+=27;
                 }
-                Row("WASD","Ходьба");
-                Row("Shift","Бег");
-                Row("Пробел","Прыжок");
-                Row("C / Z","Присесть / лечь");
-                Row("V",firstPerson?"Вид от третьего лица":"Вид от первого лица");
-                Row("F","Обратиться / помахать");
-                Row("G у КПП","Войти на базу");
-                Row("Tab","Рюкзак на базе");
-                Row("Y у КПП","Выйти на Окраину");
-                Row("M",walk.Muted?"Включить звук":"Выключить звук");
-                Row("H","Скрыть панели");
-                Row("F2 / Esc","Меню");
+                Row(HubKey(KeyCode.W)+" "+HubKey(KeyCode.A)+" "+HubKey(KeyCode.S)+" "+HubKey(KeyCode.D),"Ходьба");
+                Row(HubKey(KeyCode.LeftShift),"Бег");
+                Row(HubKey(KeyCode.Space),"Прыжок");
+                Row(HubKey(KeyCode.C)+" / "+HubKey(KeyCode.Z),"Присесть / лечь");
+                Row(HubKey(KeyCode.V),firstPerson?"Вид от третьего лица":"Вид от первого лица");
+                Row(HubKey(KeyCode.F),"Обратиться / помахать");
+                Row(HubKey(KeyCode.G)+" у КПП","Войти на базу");
+                Row(bindings.Hint("pack"),"Рюкзак на базе");
+                Row(HubKey(KeyCode.Y)+" у КПП","Выйти на Окраину");
+                Row(HubKey(KeyCode.M),walk.Muted?"Включить звук":"Выключить звук");
+                Row(HubKey(KeyCode.H),"Скрыть панели");
+                Row(HubKey(KeyCode.F2)+" / Esc","Меню");
             }
             int desk=NearDesk;
-            string prompt=desk>0?"F    "+HubStop.At(desk,walk.West).Name:
-                Station==0?"G    База       Y    На Окраину       F1    Клавиши":
-                "F1    Клавиши       Esc    Меню";
+            string prompt=desk>0?HubKey(KeyCode.F)+"    "+HubStop.At(desk,walk.West).Name:
+                Station==0?HubKey(KeyCode.G)+"    База       "+HubKey(KeyCode.Y)+"    На Окраину       "+HubKey(KeyCode.F1)+"    Клавиши":
+                HubKey(KeyCode.F1)+"    Клавиши       Esc    Меню";
+            if(Event.current.type==EventType.Repaint)hubPrompt=prompt;
             Banner(prompt,height-72,desk>0 || Station==0?Amber:Paper);
             if(!string.IsNullOrEmpty(hint) && Time.unscaledTime<hintUntil)Banner(hint,height-121,Amber);
         }
 
         void Banner(string text,float y,Color color)
         {
-            label.fontSize=16;
-            float w=label.CalcSize(new GUIContent(text)).x+40;
+            int size=Active?Mathf.RoundToInt(16*bindings.Current.hints/100f):16;
+            label.fontSize=size;
+            float w=Mathf.Min(width-20,label.CalcSize(new GUIContent(text)).x+40);
             Fill(new Rect((width-w)*.5f,y,w,42),Ink);
-            Text((width-w)*.5f,y,w,42,text,16,color,TextAnchor.MiddleCenter);
+            Text((width-w)*.5f,y,w,42,text,size,color,TextAnchor.MiddleCenter);
         }
 
         void Marker(Vector3 point,string text,Color color)

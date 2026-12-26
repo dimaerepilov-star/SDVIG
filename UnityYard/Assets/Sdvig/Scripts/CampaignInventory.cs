@@ -41,6 +41,11 @@ namespace Sdvig.Yard
         void ClearSelection(){privateShelf=false;ChooseFind(0);stock=null;stashPage=0;request=null;}
         void BeginSearch()
         {
+            if(Modern04 && window==Window.Pack && zone>0 && stock.box>0 && !Own04)
+            {
+                Search04("open");
+                return;
+            }
             if(zone>0 && window==Window.Pack && stock?.hidden>0 && !Busy && player?.down<=0)
                 Command("search",zone,tile:stock.box);
         }
@@ -52,6 +57,7 @@ namespace Sdvig.Yard
         }
         void StartInventory()
         {
+            Own04=zone>0 && !(stock?.box>0);
             SelectShelf(zone==0 && stock?.personal?.Length>0);
             BeginSearch();
         }
@@ -164,7 +170,7 @@ namespace Sdvig.Yard
                 return;
             }
             if(CanPlace(a,a.col,a.row,!a.turned))Exchange(InField?"move":"arrange",a.id,col:a.col,row:a.row,flip:!a.turned);
-            else Say("Здесь нет места. Перетащи предмет и нажми R.",true);
+            else Say("Здесь нет места. Перетащи предмет и нажми "+Bindings.Hint("rotate")+".",true);
         }
         static string Mass(int grams)
         {
@@ -174,13 +180,35 @@ namespace Sdvig.Yard
         // The extra column only exists for storage or an actual search.
         internal bool BagOnly=>InField && stock!=null && stock.hidden==0 && stock.items.Length==0;
         internal float BagInset=>BagOnly?157:0;
-        void Inventory()
+        internal Rect PackViewport,PackMessageRect,PackHintRect;
+        internal readonly List<Rect> PackIcons=new List<Rect>();
+        internal readonly Dictionary<int,Rect> PackItems=new Dictionary<int,Rect>();
+        internal int PackIconOverflow;
+        internal Vector2 PackScroll {get=>windowOffset;set=>windowOffset=value;}
+        internal Vector2 PackPoint(Vector2 screen)=>screen/lastWindowScale-windowOrigin;
+        internal int PackHit(Vector2 screen)
         {
+            if(PackViewport.Contains(screen))
+                foreach(var pair in PackItems)if(pair.Value.Contains(screen))return pair.Key;
+            return 0;
+        }
+        Vector2 packLocalOffset;
+        bool ClipPack(Rect logical,out Rect visible)
+        {
+            var screen=new Rect((logical.position+windowOrigin+packLocalOffset)*windowScale,logical.size*windowScale);
+            visible=Rect.MinMaxRect(Mathf.Max(screen.xMin,PackViewport.xMin),Mathf.Max(screen.yMin,PackViewport.yMin),
+                Mathf.Min(screen.xMax,PackViewport.xMax),Mathf.Min(screen.yMax,PackViewport.yMax));
+            return visible.width>0 && visible.height>0;
+        }
+
+        void Inventory(bool testCellDown=false)
+        {
+            packLocalOffset=Vector2.zero;
             bool home=!InField,compact=BagOnly;
             float dx=BagInset;
             Sheet(34+dx,30,1372-2*dx,750,home?"Подготовка":"Снаряжение");
             if(stock==null || stock.zone!=zone || !home && player==null){Banner(385,"Получаем список вещей",Amber);return;}
-            if(HasBody && Press(312+dx,51,home?274:163,40,"Состояние    I"))Open(Window.Care);
+            if(HasBody && Press(312+dx,51,home?274:163,40,"Состояние    "+Bindings.Hint("care")))Open(Window.Care);
             if(home && !HasBody)Text(319,43,270,55,"При гибели вещи останутся в секторе",15,Hint,Mid,true);
             if(home && Press(601,51,209,40,"Производство",false,true,16))OpenSupply(Depot.Craft);
             if(home && Press(819,51,122,40,"Торговцы",false,true,16))OpenSupply(Depot.Trade);
@@ -198,24 +226,27 @@ namespace Sdvig.Yard
             }
             bool before=GUI.enabled;
             var position=mouse;
-            var matrix=GUI.matrix;
+            bool inside=PackViewport.Contains((mouse+windowOrigin)*windowScale);
+            if(!inside)mouse=new Vector2(-10000,-10000);
             if(compact)
             {
-                GUI.matrix=matrix*Matrix4x4.Translate(Vector3.left*dx);
-                mouse=position+Vector2.right*dx;
+                GUI.BeginGroup(new Rect(-dx,0,1440,780));
+                packLocalOffset=Vector2.left*dx;
+                mouse+=Vector2.right*dx;
                 Event.current.mousePosition=mouse;
             }
             GUI.enabled=before && !ItemPending && (home || !Busy && player.down<=0);
             BeginHighlights();
             if(!compact)Contents(home);
             EquipmentColumn(home);
-            Cells(home);
+            Cells(home,testCellDown);
             if(selectedSlot==0)Details(home);else EquippedDetails(home);
             if(!compact && home && privateShelf)DrawCaseWindows();
             GUI.enabled=before;
             if(compact)
             {
-                GUI.matrix=matrix;
+                GUI.EndGroup();
+                packLocalOffset=Vector2.zero;
                 Event.current.mousePosition=position;
             }
             mouse=position;
@@ -231,6 +262,7 @@ namespace Sdvig.Yard
                 bool close=false;
                 var rect=GUI.Window(-1000-id,caseWindows[id],windowId=>
                 {
+                    packLocalOffset=caseWindows[id].position;
                     if(GUI.Button(new Rect(209,3,28,21),"×"))close=true;
                     int width=shell.key=="case_tools" || shell.key=="case_mod"?6:4;
                     int height=shell.key=="case_tools"?6:4;
@@ -245,6 +277,7 @@ namespace Sdvig.Yard
                     }
                     if(GUI.Button(new Rect(10,36*height+35,220,32),"Положить выбранную вещь"))
                         Exchange("casePut",chosen,id,fromBox:-1);
+                    packLocalOffset=Vector2.zero;
                     GUI.DragWindow(new Rect(0,0,205,27));
                 },goods[shell.key].name);
                 if(close)caseWindows.Remove(id);else caseWindows[id]=rect;
@@ -255,7 +288,8 @@ namespace Sdvig.Yard
         {
             const int cell=27;
             int rows=10+2*stock.stashLevel;
-            stashScroll=GUI.BeginScrollView(new Rect(64,182,292,497),stashScroll,new Rect(0,0,270,rows*cell));
+            stashScroll=CampaignScroll05.Begin(new Rect(64,182,270,497),stashScroll,new Rect(0,0,270,rows*cell));
+            packLocalOffset=new Vector2(64,182)-stashScroll;
             try
             {
                 for(int row=0;row<rows;row++)
@@ -276,7 +310,7 @@ namespace Sdvig.Yard
                     }
                 }
             }
-            finally {GUI.EndScrollView();}
+            finally {packLocalOffset=Vector2.zero;CampaignScroll05.End(ref stashScroll);}
             Text(64,689,292,42,"Личный схрон   10 × "+rows,16,Hint);
         }
         void Contents(bool home)
@@ -336,7 +370,7 @@ namespace Sdvig.Yard
                 if(GUI.enabled && hot && e.type==EventType.MouseDown && e.button==0)
                 {
                     ChooseFind(item.id);
-                    if(e.control || !home && (e.clickCount>1 || e.shift))QuickMove(item,true);
+                    if(!Bindings.Down("quickMove") && (host.CampaignTesting && e.control || !home && (e.clickCount>1 || e.shift)))QuickMove(item,true);
                     e.Use();
                 }
             }
@@ -357,7 +391,7 @@ namespace Sdvig.Yard
             else if(home)
             {
                 Text(64,677,292,29,privateShelf?"Личные вещи видишь только ты":"Общий склад всей смены",15,Paper);
-                Text(64,709,292,28,"Ctrl + ЛКМ    Быстрый перенос",14,Hint);
+                Text(64,709,292,28,Bindings.Hint("quickMove")+"    Быстрый перенос",14,Hint);
             }
         }
         void ChangeStockPage(int delta)
@@ -410,7 +444,7 @@ namespace Sdvig.Yard
             if(Press(760,695,202,44,m==null?"Нет контракта":"В сектор  № "+m.id,true,m!=null,17))Command("deploy",m.id);
         }
 
-        void Cells(bool home)
+        void Cells(bool home,bool testCellDown)
         {
             Text(614,123,214,46,"Рюкзак",21,Paper);
             int used=home?stock.bag.Sum(item=>goods[item.key].w*goods[item.key].h):player.used;
@@ -427,15 +461,15 @@ namespace Sdvig.Yard
             if(!home)Fill(614,625,348,1,Rule);
             if(fragment>0 || carried!=0)
             {
-                string message=fragment>0?"Выбери свободную ячейку для новой стопки":"R    Повернуть    /    Отпусти для переноса";
+                string message=fragment>0?"Выбери свободную ячейку для новой стопки":Bindings.Hint("rotate")+"    Повернуть    /    Отпусти для переноса";
                 Text(614,646,348,83,message,16,Amber,Mid,true);
             }
             else if(home)PreparationActions();
             else
             {
-                Text(614,641,348,30,"Ctrl + ЛКМ    Быстрый перенос",16,Paper);
-                Text(614,675,348,28,"ЛКМ    Перетащить       R    Повернуть",14,Hint);
-                Text(614,707,348,28,"Tab    Закрыть рюкзак",14,Hint);
+                Text(614,641,348,30,Bindings.Hint("quickMove")+"    Быстрый перенос",16,Paper);
+                Text(614,675,348,28,"ЛКМ    Перетащить       "+Bindings.Hint("rotate")+"    Повернуть",14,Hint);
+                Text(614,707,348,28,Bindings.Hint("pack")+"    Закрыть рюкзак",14,Hint);
             }
             for(int y=0;y<stock.height;y++)for(int x=0;x<stock.width;x++)
                 Fill(GridX+Cell*x,GridY+Cell*y,Cell-3,Cell-3,PanelBg);
@@ -447,7 +481,9 @@ namespace Sdvig.Yard
                 var kind=goods[item.key];
                 int w=item.turned?kind.h:kind.w,h=item.turned?kind.w:kind.h;
                 float x=GridX+item.col*Cell,y=GridY+item.row*Cell,tw=w*Cell-3,th=h*Cell-3;
-                bool hot=new Rect(x,y,tw,th).Contains(mouse);
+                var cellRect=new Rect(x,y,tw,th);
+                if(ev.type==EventType.Repaint && ClipPack(cellRect,out var visible))PackItems[item.id]=visible;
+                bool hot=cellRect.Contains(mouse);
                 if(hot)under=item;
                 bool active=item.id==chosen;
                 var bg=ItemBackground(item,active?SelectBg:hot?Over:C("293833"),out bool match);
@@ -473,17 +509,21 @@ namespace Sdvig.Yard
                 if(w>1 && h>1)Text(x+6,y+(item.Sealed?20:2),tw-12,24,kind.name,14,Paper);
             }
             if(!GUI.enabled)return;
-            if(ev.type==EventType.MouseDown && under!=null && fragment==0)
+            // A private desktop has no physical pointer over the scroll view. Keep the synthetic
+            // command separate from IMGUI delivery. Both paths use the same clipped cell hit.
+            bool scripted=testCellDown && ev.type==EventType.Ignore && ev.rawType==EventType.MouseDown;
+            if(scripted)Debug.Log($"[UI01] synthetic cell input (IMGUI Ignore) point={mouse} hit={under?.id}");
+            if((ev.type==EventType.MouseDown || scripted) && under!=null && fragment==0)
             {
                 ChooseFind(under.id);pressPoint=mouse;
-                if(ev.button==0 && ev.control)QuickMove(under,false);
-                else if(ev.button==1)RotateFind();
+                if(ev.button==0 && host.CampaignTesting && ev.control && !Bindings.Down("quickMove"))QuickMove(under,false);
+                else if(Bindings.Down("quickMove") || Bindings.Down("rotate")){ev.Use();return;}
                 else if(ev.button==0 && !(home && under.issued))
                 {
                     carried=chosen;hoverFlip=under.turned;
                     grabCol=xAt-under.col;grabRow=yAt-under.row;
                 }
-                ev.Use();
+                if(!scripted)ev.Use();
             }
             var move=InBag(carried!=0?carried:fragment>0?chosen:0);
             if(move==null)return;

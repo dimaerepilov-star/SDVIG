@@ -15,6 +15,7 @@ namespace Sdvig.Yard
         {
             if(page!=next)
             {
+                windowOffset=Vector2.zero;
                 CloseWorkshop();
                 page=next;
                 level=0;
@@ -28,7 +29,6 @@ namespace Sdvig.Yard
             else if(!state.manual && page==Page.Board && host.KeyDown(KeyCode.Q))NextLevel();
             if(host.KeyDown(KeyCode.G))Command("home");
             if(host.KeyDown(KeyCode.J))Go(Page.Garage);
-            if(host.KeyDown(KeyCode.Tab))Open(Window.Pack);
         }
         void Navigation()
         {
@@ -54,11 +54,11 @@ namespace Sdvig.Yard
             }
             if(Tab(935,0,85,76,"Склад",window==Window.Pack,16))Open(Window.Pack);
             if(Tab(1020,0,100,76,"Полигон",false,16))Command("range");
-            if(Press(1129,16,48,43,"F1"))Open(Window.Help);
+            if(Press(1129,16,48,43,KeyLabel(KeyCode.F1)))Open(Window.Help);
             if(Press(1190,16,220,43,Name))Open(Window.Profile);
             Fill(-left,746,1440+2*left,64+top,Dark);
-            if(Press(28,757,181,42,"G    В хаб"))Command("home");
-            if(Press(221,757,137,42,"J    Гараж",page==Page.Garage,true,16))Go(Page.Garage);
+            if(Press(28,757,181,42,Bindings.Hint("home")+"    В хаб"))Command("home");
+            if(Press(221,757,137,42,Bindings.Hint("garage")+"    Гараж",page==Page.Garage,true,16))Go(Page.Garage);
             for(int i=0;i<state.team.Length;i++)
             {
                 var person=state.team[i];float x=371+i*198;
@@ -74,7 +74,7 @@ namespace Sdvig.Yard
         {
             Text(33,96,523,54,"Контракты районов",31,Paper);
             if(Press(1002,102,190,43,"Фракции",false,true,16))OpenSupply(Depot.Trade);
-            if(Press(1204,102,204,43,"Подготовка    Tab",false,true,16))Open(Window.Pack);
+            if(Press(1204,102,204,43,"Подготовка    "+Bindings.Hint("pack"),false,true,16))Open(Window.Pack);
             Text(35,151,1364,36,"Найди вещи в указанном районе и эвакуируйся через любой выход. Можно перейти в другой район. Находки останутся у тебя.",17,Hint);
             int column=0;
             foreach(var m in state.missions)
@@ -160,13 +160,13 @@ namespace Sdvig.Yard
                 if(GUI.Button(rect,GUIContent.none,GUIStyle.none)){Select(t.id);Sound("ui");}
             }
             Fill(29,549,321,1,Rule);
-            int inSector=active.Count(a=>a.zone==m.id);
+            int inSector=AtlasPositions(m).Count();
             Text(44,565,281,32,"В секторе   "+inSector,18,Paper);
             if(inSector==0)Text(44,603,287,36,"Можно помочь с базы",16,Hint);
             if(inSector<=2 && stock?.load is Carry load &&
                 Press(29,678,321,43,"Подготовка    /    "+Mass(load.total),false,true,16))Open(Window.Pack);
             int k=0;
-            foreach(var p in active.Where(a=>a.zone==m.id))
+            foreach(var p in AtlasPositions(m))
             {
                 var member=state.team.FirstOrDefault(a=>a.id==p.id);
                 if(member==null)continue;
@@ -175,7 +175,7 @@ namespace Sdvig.Yard
                 if(follow==p.id || focusRow.Contains(mouse))Fill(32,y,312,30,SelectBg);
                 if(GUI.Button(focusRow,GUIContent.none,GUIStyle.none)){follow=follow==p.id?0:p.id;Sound("ui");}
                 Text(44,y,163,28,member.name,15,Paper);
-                Text(206,y,125,28,p.down?"Нужна помощь":Location(p,m),14,p.down?Salmon:Mint,Right);
+                Text(206,y,125,28,AtlasTime(p),14,p.live?Mint:Hint,Right);
             }
             MapPanel(m,371,102,650,620,false);
             Fill(1045,104,365,617,PanelBg);
@@ -261,7 +261,7 @@ namespace Sdvig.Yard
             if(Tab(539,99,211,56,"Производство",depot==Depot.Craft))OpenSupply(Depot.Craft);
             if(Tab(754,99,246,56,"Улучшения   "+(state.projects?.Length??0)+" / "+catalog.recipes.Count(r=>r.project),depot==Depot.Projects))OpenSupply(Depot.Projects);
             if(Tab(1004,99,141,56,"Торговцы",depot==Depot.Trade))OpenSupply(Depot.Trade);
-            if(Press(1199,105,189,43,"Tab    Склад",false,true,16))Open(Window.Pack);
+            if(Press(1199,105,189,43,Bindings.Hint("pack")+"    Склад",false,true,16))Open(Window.Pack);
             if(depot!=Depot.Overview)
             {
                 if(stock?.zone!=0){Banner(375,"Получаем данные склада",Amber);return;}
@@ -365,7 +365,7 @@ namespace Sdvig.Yard
                 Text(739,543,525,33,summary,15,Hint);
             }
             if(Press(175,606,HasBody?286:563,56,"К контрактам",true))Go(Page.Board);
-            if(HasBody && Press(473,606,265,56,"Состояние    I"))Open(Window.Care);
+            if(HasBody && Press(473,606,265,56,"Состояние    "+Bindings.Hint("care")))Open(Window.Care);
             if(Press(751,606,240,56,"Снаряжение",false,true,17))Open(Window.Pack);
             if(Press(1001,606,263,56,"Производство",false,true,17))OpenSupply(Depot.Craft);
         }

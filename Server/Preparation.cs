@@ -9,7 +9,7 @@ public static partial class Salvage
 
     static Backpack Pack(World w,Player p,int kits,bool loan,Locker? vault)
     {
-        var b=new Backpack{Width=p.PackWidth,Items=vault!=null && w.Rules?.KeepGear==true
+        var b=new Backpack{Width=p.PackWidth,Reserves=p.Reserves,Items=vault!=null && w.Rules?.KeepGear==true
             ?p.Prepared.Select(i=>i with {Brought=true}).ToList():[..p.Prepared]};
         if(b.Issue(vault,"aid",kits,-1)<kits && vault!=null)
             w.Notices.Add(new(p.Id,"Для аптечки не осталось места."));
@@ -36,11 +36,11 @@ public static partial class Salvage
         return null;
     }
 
-    static string? Prepare(World w,Player p,List<Find> source,Find item)
+    static string? Prepare(World w,Player p,List<Find> source,Find item,Transfer destination)
     {
         if(item.Key is "metal" or "parcel" || item.Issued || item.Owner!=0)return Missing;
         var next=Preview(w,p);
-        if(next.Insert(item)!=item.Qty)return Full;
+        if(next.Insert(item,destination)!=item.Qty)return Full;
         source.Remove(item);
         p.Prepared=next.Items.Where(a=>!a.Issued).ToList();
         return null;

@@ -129,7 +129,7 @@ public static partial class Factions
     static readonly Objective Recovery=new("contract","Восстанови доверие. Выполни принятое задание района.");
     public static Objective Current(int shop,Standing s)=>s.Stage<All[shop].Jobs.Length?
         All[shop].Jobs[s.Stage]:StashCases.Hard(s.Stage)?new("contract","Выполни три принятых задания районов.",3):Recovery;
-    static int Reward(Standing seat)=>seat.Stage>=5?32000:32000+seat.Stage*8000;
+    internal static int Reward(Standing seat)=>seat.Stage>=5?32000:32000+seat.Stage*8000;
     public static int Shop(int region)=>region switch {2 or 5=>1,3=>3,6 or 8=>2,_=>0};
     public static int Threshold(int region)=>region switch {1=>0,2 or 3=>20,4 or 5=>40,6 or 7=>60,_=>80};
     public static string Level(int score)=>score switch {
@@ -167,6 +167,7 @@ public static partial class Factions
             if(StashCases.Reward(shop,seat.Stage) is {} prize && StashCases.Grant(w,p,prize) is {} error)return error;
             int earned=Reward(seat);
             p.Wallet+=earned;
+            UI06Atlas.Record(w,p,"history",All[shop].Title,Current(shop,seat).Label+" · "+Rubles.Gain(earned),All[shop].Name,"Завершено");
             seat.Active=false;seat.Done=0;seat.Stage++;
             seat.Score=Math.Min(100,seat.Score+20);
             UnifiedTrade.Restore(w,p);

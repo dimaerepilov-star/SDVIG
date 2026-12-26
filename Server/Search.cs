@@ -4,19 +4,22 @@ public static partial class Salvage
 {
     // Looking is shared per container. Closing the pack pauses discovery, not ownership.
     public const int TicksPerFind=12;
-    public static string? Search(World world,Player p,int zone,int box)
+    public static string? Search(World world,Player p,int zone,int box,string section="")
     {
-        if(box==0){p.SearchBox=0;return null;}
+        if(box==0){CloseSearch(p);return null;}
         if(!p.Native || zone<=0 || p.Zone!=zone || p.Down || p.Action!=null ||
            Nearby(p,world.Maps[zone]) is not {} bin || bin.Id!=box)return "Подойди к находке ещё раз.";
+        if(section!="" || p.SectionSearch)return Inspect(world,p,bin,section);
         p.SearchBox=bin.Hidden>0?bin.Id:0;
         return null;
     }
 
     public static void SearchStep(World world,Sector map,IEnumerable<Player> players)
     {
+        StepSections(world,map,players);
         foreach(var p in players)
         {
+            if(p.SectionSearch)continue;
             if(p.SearchBox==0 && !p.AutoSearch)continue;
             if(p.Zone!=map.Id || p.Action!=null || p.Down || Nearby(p,map) is not {} bin ||
                 !p.AutoSearch && bin.Id!=p.SearchBox || bin.Hidden==0)

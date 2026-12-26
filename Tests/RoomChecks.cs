@@ -124,6 +124,25 @@ static partial class Online
                     Expect(wrong.Refusal=="access","missing key");
                 using(var wrong=await new Peer().Join(invite.port,"",true,true,example))
                     Expect(wrong.Refusal=="access","wrong key");
+                using(var listener=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0))
+                {
+                    listener.Start();
+                    int otherPort=((IPEndPoint)listener.LocalEndpoint).Port;
+                    listener.Stop();
+                    var otherPath=Path.Combine(temp.FullName,"other.json");
+                    using var other=Start(otherPort,otherPath,exe,false,"--campaign","--room-loopback");
+                    try
+                    {
+                        using var host=await new Peer().Join(otherPort,"",true,true);
+                        var foreign=ReadInvite(await Manage(host,"open"));
+                        using var foreignGuest=await new Peer().Join(invite.port,"",true,true,foreign.access);
+                        Expect(foreignGuest.Refusal=="access","another world's invitation");
+                        await Count(owner,1);
+                        await Manage(host,"close");
+                        Console.WriteLine("PASS  Live invitation for another world refused, original owner remains alone");
+                    }
+                    finally {await Stop(other,otherPath);}
+                }
                 using(var wrong=await new Peer().Join(invite.port,"",false,true,invite.access))
                     Expect(wrong.Refusal=="version","require Unity guest");
                 using var original=await new Peer().Join(invite.port,"",true,true,invite.access,true);
@@ -190,6 +209,20 @@ static partial class Online
                 using var back=await new Peer().Join(port,ownerKey,true,true);
                 Expect(ReadInvite(await Manage(back,"list"))==invite,"owner reconnect");
                 await Count(back,2);
+                var revoked=await Manage(back,"revoke");
+                Expect(revoked.GetProperty("invitation").GetString()=="" &&
+                    revoked.GetProperty("address").GetString()!="","revoke keeps room");
+                using(var history=await new Peer().Join(invite.port,guestKey,true,true,invite.access,true))
+                    Expect(history.Refusal=="access","revoked history before takeover");
+                await Count(field,2);
+                await field.Send(new{type="input",input=new{zone=3,seq=116}});
+                await field.Next(p=>Packet(p,"frame") && p.GetProperty("players")[0].GetProperty("ack").GetInt32()==116);
+                var renewed=ReadInvite(await Manage(back,"open"));
+                Expect(renewed.port==invite.port && renewed.access!=invite.access,"new invitation on live room");
+                using(var history=await new Peer().Join(renewed.port,guestKey,true,true,invite.access,true))
+                    Expect(history.Refusal=="access","revoked history after reissue");
+                await Count(field,2);
+                Console.WriteLine("PASS  Revocation rejects history before and after reissue, active guest input acknowledged");
                 var closing=Manage(back,"close");
                 await field.Next(p=>Packet(p,"roomClosed"));
                 field.Dispose();

@@ -13,14 +13,14 @@ namespace Sdvig.Yard
     {
         internal static readonly string[] Samples={"shift","victoria","compact","forsa","ks-k","ks-m","granit","rubezh","ks-d","promyslovik"};
         internal enum Page { Board, Rack, Bag, Skills, Base, Garage }
-        internal enum Window { None, Lines, Map, Pack, Pause, Plans, Report, Profile, Help, Return, Care, Quote }
+        internal enum Window { None, Lines, Map, Pack, Pause, Plans, Report, Profile, Help, Return, Care, Quote, Group, PartnerActions, Radio06, Wheel06 }
         readonly YardCoop host;
         readonly YardWalk walk;
         readonly YardSocket net;
         readonly Catalog catalog;
         readonly CampaignLibrary art;
         readonly AudioSource fx;
-        readonly float originalFov;
+
         readonly InputPacket movement=new InputPacket();
         internal State state;
         internal Sector map;
@@ -54,7 +54,7 @@ namespace Sdvig.Yard
         int zone => state?.me?.zone??0;
         public bool Active => state!=null;
         public bool InField => zone!=0;
-        public bool Captures => InField && window==Window.None;
+        public bool Captures => InField && window==Window.None && !ChatTyping06;
         internal bool Loading=>InField && (player==null || view==null || !view.Loaded);
         internal int VisibleCells=>view?.VisibleCells??0;
         internal int DiscardedCells=>view?.DiscardedCells??0;
@@ -71,7 +71,7 @@ namespace Sdvig.Yard
         {
             host=owner;walk=yardController;net=socket;
             catalog=JsonUtility.FromJson<Catalog>(data);
-            originalFov=walk.view.fieldOfView;
+
             foreach(var item in catalog.goods??Array.Empty<StockKind>())goods.Add(item.key,item);
             art=new CampaignLibrary(resources);
             fx=walk.view.gameObject.AddComponent<AudioSource>();
@@ -94,6 +94,7 @@ namespace Sdvig.Yard
         {
             net.Send(JsonUtility.ToJson(new Request{type=type,id=id,text=text,rev=rev,tile=tile,line=line,
                 gate=gate,modern=modern,parts=parts,take=take,pointer=pointer,stock=item==0?null:new Transfer{item=item}}));
+            if(type=="reload")ReloadCommands++;
         }
 
         public void Receive(string type,string json)
@@ -107,7 +108,7 @@ namespace Sdvig.Yard
                     bool first=state==null;
                     bool changeHeld=!first && map!=null && last!=0 && last==next.me.zone && !Same(state.me.gear,next.me.gear);
                     state=next;
-                    if(changeHeld)ShowHeld();
+                    if(changeHeld){ShowHeld();HudWeapon();}
                     if(state.making!=null)batchDue=Time.unscaledTime+state.making.left;
                     if(first || last!=zone)
                     {
@@ -135,7 +136,7 @@ namespace Sdvig.Yard
                     break;
                 case "scene":
                     var location=JsonUtility.FromJson<Sector>(json);
-                    if(location.id!=zone || zone==0)break;
+                    if(zone==0 && location.id>0){observerScene05=location;break;} if(location.id!=zone || zone==0)break;
                     EnterField(location);
                     break;
                 case "frame":
@@ -147,9 +148,22 @@ namespace Sdvig.Yard
                     foreach(var m in state.missions)if(m.id==update.id)m.lines=update.lines;
                     if(map!=null && map.id==update.id)map.lines=update.lines;
                     break;
-                case "stock":
-                    ReceiveStock(JsonUtility.FromJson<Stock>(json));
+                case "radio06": radio06=JsonUtility.FromJson<Radio06>(json);break;
+                case "comms06": Receive06(JsonUtility.FromJson<Packet06>(json));break;
+                case "coop":
+                    ReceiveCoop05(JsonUtility.FromJson<CoopPacket05>(json).coop);
                     break;
+                case "spectate":
+                    Watch05(JsonUtility.FromJson<Observer05>(json));
+                    break;
+                case "stock":
+                    var nextStock=JsonUtility.FromJson<Stock>(json);
+                    if(nextStock.coop?.members!=null)ReceiveCoop05(nextStock.coop);
+                    HudStock(stock,nextStock);
+                    ReceiveStock(nextStock);
+                    Sync04();
+                    break;
+                case "atlas": ReceiveAtlas(json);break;
                 case "crew":
                     active=JsonUtility.FromJson<Crew>(json).active??Array.Empty<Partner>();
                     break;
@@ -254,6 +268,7 @@ namespace Sdvig.Yard
             if(snap.outing?.panel?.name!=null)map.outing=snap.outing;
             HearCall(snap,me);
             bool resume=Busy && !(me.action?.left>0) && me.down<=0;
+            HudFrame(snap,me);
             frame=snap;player=me;
             host.Applied203(snap.id,snap.time,me.ack,me.Pos,player.Pos);
             if(resume)BeginSearch();
@@ -269,6 +284,9 @@ namespace Sdvig.Yard
         }
         void ClearField()
         {
+            ResetObserver05();
+            HudReset();
+            head03=Vector2.zero;
             ResetPerception();
             ReleaseRooms();
             ReleasePortrait();
@@ -280,13 +298,16 @@ namespace Sdvig.Yard
             view?.Dispose();view=null;
             if(yard)yard.SetActive(true);yard=null;
             if(walk && walk.supply)walk.supply.gameObject.SetActive(walk.ServiceVisible);
-            if(walk && walk.view)walk.view.fieldOfView=originalFov;
+            if(walk && walk.view)walk.view.fieldOfView=Bindings.Current.camera.VerticalFov;
             if(walk && walk.hands)walk.hands.Show(false);
             map=null;frame=null;player=null;shotQueued=false;raise=0;flashUntil=hitUntil=0;
             movement.input=new Keys();
         }
         public void ToYard()
         {
+            StopVoice06();
+            ClearComms06();
+            atlas=null;CloseAtlasEditor();
             ClearField();CloseWorkshop();
             page=Page.Board;window=Window.None;state=null;requested=0;
             active=Array.Empty<Partner>();
@@ -302,17 +323,23 @@ namespace Sdvig.Yard
         internal void Select(int id){Choice=id;level=0;follow=0;}
         internal void Open(Window w)
         {
+            HudCancelInput();
+            head03=Vector2.zero;
+            if(w!=window){windowOffset=Vector2.zero;HelpOffset=Vector2.zero;}
             if(window==Window.Pause && w!=Window.Pause)walk.Mix.Save();
             if(window==Window.Pack && w!=Window.Pack)
             {
-                if(zone>0 && stock?.hidden>0)Command("search",zone,tile:0);
+                if(zone>0 && (Modern04 || stock?.hidden>0))Command("search",zone,tile:0);
+                Close04();
                 ReleasePortrait();
             }
+            if(w!=Window.Pack)typingTitle=false;
             if(w==Window.Care)BeginCare();
             window=w;confirmDrop=false;shotQueued=false;
             if(w==Window.Pack)StartInventory();
             if(w==Window.Profile)rename=Name;
-            if(w==Window.Map && player!=null){fieldOrders=false;follow=0;level=Floor(player,map);}
+            if(w==Window.Map){fieldOrders=false;follow=0;level=0;atlasZone=Current?.id??0;}
+            else if(w!=Window.Map)CloseAtlasEditor();
             if(!host.InMenu)walk.Capture(Captures);
             if(InField && w!=Window.None)Move(0,0,false,false);
             if(w==Window.Pack)walk.Mix.Handle(fx,YardMix.MaterialSound.Open);
@@ -346,9 +373,24 @@ namespace Sdvig.Yard
         {
             if(!InField || map==null)return;
             var axes=movement.input;
+            if(window==Window.Pack)
+            {
+                run=fire=false;
+                var slow=Vector2.ClampMagnitude(new Vector2(forward,right),.35f);
+                forward=slow.x;right=slow.y;
+            }
             run=run && player?.stance==0;
             axes.forward=forward;axes.right=right;axes.run=run;axes.fire=fire;
             axes.yaw=yaw*Mathf.Deg2Rad;axes.pitch=-tilt*Mathf.Deg2Rad;axes.zone=zone;
+            var pov=walk.view;
+            axes.camera=pov && zone>0;
+            if(axes.camera)
+            {
+                axes.verticalFov=pov.fieldOfView;axes.aspect=pov.aspect;
+                var angles=pov.transform.eulerAngles;
+                axes.viewYaw=angles.y*Mathf.Deg2Rad;
+                axes.viewPitch=-Mathf.DeltaAngle(0,angles.x)*Mathf.Deg2Rad;
+            }
             axes.seq=host.motion.Record(zone,forward,right,run,axes.yaw);
             net.Send(JsonUtility.ToJson(movement));
             previewMotion?.Input(fire && !Busy && player?.down<=0,player,state.me.stats.delay,muted);
@@ -364,13 +406,28 @@ namespace Sdvig.Yard
             if(Loading)return;
             if(paused)
             {
+                EndMic06();
                 if(!host.CampaignTesting && Time.unscaledTime>=sendAt){Move(0,0,false,false);sendAt=Time.unscaledTime+.15f;}
                 return;
             }
             bool Down(KeyCode k)=>host.KeyDown(k);
+            if(AtlasInput())return;
+            if(CommsInput06())return;
+            if(GroupInput05())return;
+            if(window==Window.Care && Modern04 && medicine04!=0 && Down(KeyCode.Escape)){medicine04=heldMedicine04=0;return;}
+            if(window==Window.Pack && StorageTyping05){if(Down(KeyCode.Escape))Escape04();return;}
             if(window==Window.Pack && detailPage==3 && typingTitle)
             {
                 if(Down(KeyCode.Escape)){unfocus=true;typingTitle=false;}
+                return;
+            }
+            if(window==Window.Pack && Down(KeyCode.Escape))
+            {
+                if(Modern04 && Escape04())return;
+                if(carried!=0 || fragment!=0){carried=fragment=0;return;}
+                if(caseWindows.Count>0){caseWindows.Remove(caseWindows.Keys.Last());return;}
+                if(confirmDrop || recycle!=0){confirmDrop=false;recycle=0;return;}
+                if(!InField && state.me.hubDesk>0)Command("home");else Open(Window.None);
                 return;
             }
             if(!InField && state.me.hubDesk>0 && (Down(KeyCode.G) ||
@@ -387,13 +444,9 @@ namespace Sdvig.Yard
                 else Open(Window.Pause);
                 return;
             }
-            if(Down(KeyCode.I) && HasBody && (window is Window.Pack or Window.None or Window.Care or Window.Report))
-            {
-                if(player==null || player.down<=0)Open(window==Window.Care?Window.None:Window.Care);
-                return;
-            }
+            if(window is Window.Pack or Window.None or Window.Care or Window.Report or Window.Map)
+                foreach(var key in sectionKeys)if(Down(key) && SelectSection(key))return;
             if(Down(KeyCode.F1)){Open(window==Window.Help?Window.None:Window.Help);return;}
-            if(window==Window.Care && Down(KeyCode.Tab)){Open(Window.Pack);return;}
             if(window==Window.Lines)
             {
                 if(Down(KeyCode.H))guide=!guide;
@@ -403,9 +456,21 @@ namespace Sdvig.Yard
             }
             if(window==Window.Pack)
             {
-                if(Down(KeyCode.Tab)||Down(KeyCode.F))Open(Window.None);
-                else if(zone>0 && Down(KeyCode.M))Open(Window.Map);
-                else if(Down(KeyCode.R))RotateFind();
+                if(Down(KeyCode.F))Open(Window.None);
+                else if(Modern04)Input04();
+                else if(!ItemPending && (!InField || !Busy && player?.down<=0))
+                {
+                    if(Bindings.Down("quickMove") && hovered!=null && carried==0 && fragment==0)
+                    {
+                        ChooseFind(hovered.id);
+                        QuickMove(hovered,InBag(hovered.id)==null);
+                    }
+                    else if(Down(KeyCode.R))
+                    {
+                        if(carried==0 && hovered!=null && InBag(hovered.id)!=null)ChooseFind(hovered.id);
+                        RotateFind();
+                    }
+                }
                 return;
             }
             if(!InField)
@@ -419,45 +484,42 @@ namespace Sdvig.Yard
                 if(Captures && Down(KeyCode.E) && player.body.state!=3)Command("extract",zone);
                 return;
             }
-            if(window==Window.None||window==Window.Map)
-            {
-                if(zone>0 && Down(KeyCode.M)){Open(window==Window.Map?Window.None:Window.Map);return;}
-                if(zone>0 && Down(KeyCode.Tab)){Open(Window.Pack);return;}
-            }
-            if(window==Window.Map && map.region==0 && Down(KeyCode.Q)){fieldOrders=false;NextLevel();}
+
             if(!Captures)return;
             if(zone>0 && HasBody && !Busy)
             {
+                if(Modern04 && Use04())return;
                 if(Down(KeyCode.Alpha1))SelectHand(1);
                 else if(Down(KeyCode.Alpha2))SelectHand(2);
             }
             if(Down(KeyCode.F3))showUI=!showUI;
-            bool run=!host.CampaignTesting && (Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift));
+            bool run=Bindings.Held(KeyCode.LeftShift);
             if(Down(KeyCode.C))Command("crouch",zone);
             if(Down(KeyCode.Z))Command("prone",zone);
             if(Down(KeyCode.Space))Command("jump",zone);
-            if(Down(KeyCode.F) && zone>0)Action(run);
+            if(zone>0){HudInput(Down(KeyCode.F),run);if(!Captures)return;}
+            if(HudConsumesInput){shotQueued=false;Move(0,0,false,false);return;}
             if(Down(KeyCode.R))Command("reload",zone);
             if(Down(KeyCode.E) && (zone<0 || map.exits==null || map.exits.Length==0 ||
                 player.exit==3 && map.outing?.freeLift==false))Command(zone<0?"return":"extract",zone);
             if(Down(KeyCode.X) && zone>0)Command("cancel",zone);
             if(Down(KeyCode.H) && zone>0)Command("heal",zone);
             if(Down(KeyCode.T) && zone>0 && HasBody)Command("drag",zone,run?"carry":"");
-            if(!Captures || host.CampaignTesting)return;
-            float Axis(KeyCode a,KeyCode b)=>(Input.GetKey(a)?1:0)-(Input.GetKey(b)?1:0);
-            float sensitivity=Mathf.Lerp(2.1f,1f,raise);
-            Look(yaw+Input.GetAxisRaw("Mouse X")*sensitivity+Axis(KeyCode.RightArrow,KeyCode.LeftArrow)*Time.deltaTime*93f,
-                Mathf.Clamp(tilt-Input.GetAxisRaw("Mouse Y")*sensitivity+Axis(KeyCode.DownArrow,KeyCode.UpArrow)*Time.deltaTime*70,-75,75));
-            shotQueued|=Input.GetMouseButtonDown(0);
+            if(!Captures || host.CampaignTesting && host.ui01Keys==null)return;
+            float Axis(KeyCode a,KeyCode b)=>(Bindings.Held(a)?1:0)-(Bindings.Held(b)?1:0);
+            Mouse03(host.CampaignTesting?Vector2.zero:Camera03.Read(),Bindings.Held("freeLook"),Aim03,
+                new Vector2(Axis(KeyCode.RightArrow,KeyCode.LeftArrow)*93f,Axis(KeyCode.DownArrow,KeyCode.UpArrow)*70)*Time.deltaTime);
+            shotQueued|=Bindings.Down(KeyCode.Mouse0);
             if(Time.unscaledTime<sendAt)return;
             sendAt=Mathf.Max(Time.unscaledTime,sendAt+1/30f);
-            Move(Axis(KeyCode.W,KeyCode.S),Axis(KeyCode.D,KeyCode.A),run,shotQueued||Input.GetMouseButton(0));
+            Move(Axis(KeyCode.W,KeyCode.S),Axis(KeyCode.D,KeyCode.A),run,shotQueued||Bindings.Held(KeyCode.Mouse0));
             shotQueued=false;
         }
         internal bool proofAim;
         public void Render()
         {
             if(window==Window.Pack && stock!=null)RenderPortrait();
+            if(RenderWatch05())return;
             if(!InField){PreviewCamera();return;}
             if(player==null || view==null)return;
             view.Stream(player.Pos);
@@ -465,11 +527,12 @@ namespace Sdvig.Yard
             float dt=Mathf.Min(.08f,Time.unscaledDeltaTime);
             Perception(dt);
             handling.Advance(player.action,dt);
-            bool zoom=Captures && !Busy && (proofAim||!host.CampaignTesting && Input.GetMouseButton(1)) && player.down<=0 && player.reload<=0;
+            bool zoom=Aim03;
             raise=Mathf.MoveTowards(raise,zoom?1:0,Time.unscaledDeltaTime*1000/Mathf.Max(90,state.me.stats.readyMs));
             float smooth=Mathf.SmoothStep(0,1,raise);
             float fov=state.me.stats.fieldOfView;
-            cam.fieldOfView=Mathf.Lerp(69.33f,fov,smooth);
+            var camera03=Bindings.Current.camera;
+            cam.fieldOfView=Mathf.Lerp(camera03.VerticalFov,fov,smooth);
             float eye=player.down>0?.53f:player.stance==2?.44f:player.stance==1?1.13f:1.55f;
             fieldEye=HasBody && player.down>0?Mathf.Lerp(initialEye,.53f,fall):
                 Mathf.Lerp(fieldEye,eye,1-Mathf.Exp(-(dimming>0?4.7f:player.stance==2?7:11)*dt));
@@ -490,8 +553,9 @@ namespace Sdvig.Yard
             if(Captures && player.down<=0)
             {
                 goal+=host.CameraLead;
-                goal+=Quaternion.Euler(0,yaw,0)*new Vector3(Mathf.Sin(stride)*.009f,
-                    -Mathf.Cos(stride*2)*.006f,0)*swing;
+                var offset=Quaternion.Euler(0,yaw,0)*camera03.Bob(stride,swing);
+                goal+=offset;
+                if(host.optics03)opticsBob03=offset.magnitude;
             }
             focus=Vector3.Lerp(focus,goal,1-Mathf.Exp(-30f*Time.unscaledDeltaTime));
             var cameraRotation=Quaternion.Euler(Mathf.Lerp(tilt,-8f,Mathf.SmoothStep(0,1,fall)),yaw,fall*9.5f);
@@ -500,7 +564,11 @@ namespace Sdvig.Yard
                 var directionPose=previewMotion.Animate(ref yaw,ref tilt,smooth);
                 cameraRotation=Quaternion.Slerp(directionPose,cameraRotation,Mathf.SmoothStep(0,1,fall));
             }
+            float roll03=camera03.Roll(stride,swing);
+            cameraRotation*=Quaternion.Euler(head03.y,head03.x,roll03);
+            if(host.optics03)opticsRoll03=roll03;
             cam.transform.SetPositionAndRotation(focus,cameraRotation);
+            if(host.optics03)host.ObserveTalk03();
             host.Camera203(frame.id,frame.time,player.ack,player.Pos,goal,cam.transform.position);
             previewMotion?.Project(cam,yaw,tilt);
             view.Animate(frame.time+Time.unscaledTime-updated);

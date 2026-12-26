@@ -23,6 +23,7 @@ namespace Sdvig.Yard
         public long ReceivedBytes => Interlocked.Read(ref bytesIn);
         public long SentBytes => Interlocked.Read(ref bytesOut);
         public const string Local = "127.0.0.1:8817", LocalWest = "127.0.0.1:8818";
+        public const string InviteRequired="Нужно полное приглашение из меню хозяина смены.";
         public const string WrongWorld = "По этому адресу нет совместимого сервера «Двор 17».";
         [Serializable] internal class Welcome { public string yard, worldId, token; public bool outfits, supplies, campaign, managed, guest; public int seed; }
 
@@ -96,7 +97,7 @@ namespace Sdvig.Yard
                     MainGame=info.yard==Campaign;
                     Managed=MainGame && info.managed && host.StartsWith("127.0.0.1:",StringComparison.Ordinal);
                     Seed=info.seed;
-                    if(info.guest && access.Length==0){ Error="Нужно полное приглашение из меню F2.";return; }
+                    if(info.guest && access.Length==0){ Error=InviteRequired;return; }
                     World = info.worldId;
                     profile = Path.Combine(directory,host.Replace(':','-')+"-"+id.ToString("N")+"-"+slot+".txt");
                 }
@@ -117,7 +118,7 @@ namespace Sdvig.Yard
                 socket.Options.Proxy = null;
                 await socket.ConnectAsync(new Uri("ws://"+host+"/play"),ct);
                 var confirmation = replacement==null ? "" : ",\"replaceSession\":\""+replacement+"\"";
-                await Write("{\"token\":\""+token+"\",\"access\":\""+access+"\",\"search\":true,\"compact\":true,\"campaign\":"+(MainGame?"true":"false")+confirmation+"}",ct);
+                await Write("{\"token\":\""+token+"\",\"access\":\""+access+"\",\"search\":true,\"sections\":"+(MainGame?"true":"false")+",\"compact\":true,\"campaign\":"+(MainGame?"true":"false")+confirmation+"}",ct);
                 stop.CancelAfter(Timeout.Infinite);
                 var read = Receive(ct);
                 var write = Transmit(ct);

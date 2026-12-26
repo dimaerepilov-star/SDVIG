@@ -136,13 +136,17 @@ namespace Sdvig.Yard
 
         void TravelProgress()
         {
-            Fill(-left,-top,1440+2*left,810+2*top,Ink);
-            Text(124,290,1115,35,"ВЫЛАЗКА    /    ПЕРЕХОД",18,Amber);
-            Text(122,337,1151,73,PlaceName(zone),44,Paper);
+            Fill(-left,-top,1440+2*left,810+2*top,EntryPalette.Background);
+            YardCoop.DistrictArt(new Rect(126,65,1184,196),zone);
+            Text(124,290,1115,35,"ВЫЛАЗКА    /    ПЕРЕХОД     ·     "+host.LoadingWorld,18,EntryPalette.Glyph(EntryPalette.Accent));
+            Text(122,337,1151,73,PlaceName(zone),44,EntryPalette.Glyph(EntryPalette.Text));
+            int region=map?.region??state.routes?.FirstOrDefault(r=>r.zone==zone)?.id??0;
+            Text(126,406,1184,32,region>0 && region<=details.Length?details[region-1]:"Дорога от базы к месту задания.",17,EntryPalette.Glyph(EntryPalette.Secondary));
             float progress=view?.Progress??0;
-            Meter(126,449,1184,progress,1,Mint,5);
-            Text(126,464,917,43,view==null?"Связь с сервером":"Загрузка окружения",18,Hint);
-            Text(1125,464,184,43,Mathf.FloorToInt(progress*100)+" %",18,Paper,Right);
+            Fill(126,449,1184,5,EntryPalette.Panel);
+            Fill(126,449,1184*Mathf.Clamp01(progress),5,EntryPalette.Accent);
+            Text(126,464,917,43,view==null?"Связь с сервером":"Загрузка окружения",18,EntryPalette.Glyph(EntryPalette.Secondary));
+            Text(1125,464,184,43,Mathf.FloorToInt(progress*100)+" %",18,EntryPalette.Glyph(EntryPalette.Text),Right);
         }
 
         void RegionObjective()
@@ -157,12 +161,12 @@ namespace Sdvig.Yard
                     foreach(var item in stock.bag)
                         if(item.key==goal.goal && item.origin==goal.region && !item.brought && !item.issued && !item.Sealed)
                             held+=item.qty;
-                string hint=held==0?"M   Задания":goal.count+held>=goal.required?"К выходу":"С собой "+held;
+                string hint=held==0?Bindings.Hint("orders")+"   Задания":goal.count+held>=goal.required?"К выходу":"С собой "+held;
                 Text(42,103,309,27,"Доставлено   "+goal.count+" / "+goal.required+"      "+hint,16,held>0?Mint:Paper);
                 return;
             }
             Text(42,72,306,27,target?"Задание водителя":"Свободная вылазка",17,target?Amber:Hint);
-            Text(42,103,309,27,target?"Вернись через выход этого района":Job!=null?"Цель · "+Job.name:"M    Переходы и эвакуация",16,target?Mint:Paper);
+            Text(42,103,309,27,target?"Вернись через выход этого района":Job!=null?"Цель · "+Job.name:Bindings.Hint("map")+"    Переходы и эвакуация",16,target?Mint:Paper);
         }
 
         void TransitList()

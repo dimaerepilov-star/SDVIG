@@ -84,6 +84,7 @@ namespace Sdvig.Yard
             var suit=me.outfit;
             mannequin.Sync(Studio,portraitAngle,false,false,false,suit?.jacket??true,state.manual || (suit?.backpack??true),suit?.foreman??false,stock.vest>0 || HasBody,stock.pouch>0);
             mannequin.Dress(stock.vest>0?goods[stock.chest.key].cut:0,stock.head?.id>0?goods[stock.head.key].cut:0,state.manual?stock.width:0);
+            mannequin.Clothes04(System.Array.Find(state.team,m=>m.id==me.id)?.clothes);
             mannequin.Root.rotation=Quaternion.Euler(0,portraitAngle,0);
             pose.Hold(picturedModel);
             if(framedAngle!=portraitAngle)
@@ -92,7 +93,7 @@ namespace Sdvig.Yard
                 var frame=new Bounds(Studio+Vector3.up,new Vector3(.9f,2,1));
                 foreach(var part in picturedParts)frame.Encapsulate(part.bounds);
                 portraitCamera.transform.position=new Vector3(frame.center.x,Studio.y+.965f,Studio.z-4);
-                portraitCamera.orthographicSize=Mathf.Max(1.045f,(frame.extents.x+.065f)*PortraitHeight/PortraitWidth);
+                portraitCamera.orthographicSize=Mathf.Max(1.045f,(frame.extents.x+.065f)*PortraitHeight/PortraitWidth)/zoom04;
                 framedAngle=portraitAngle;
             }
         }

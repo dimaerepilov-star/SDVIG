@@ -84,10 +84,10 @@ namespace Sdvig.Yard
         void DrawReplacement()
         {
             float x=(width-570)/2,y=(height-210)/2;
-            Fill(new Rect(0,0,width,height),new Color(.024f,.041f,.035f,.55f));
-            Fill(new Rect(x,y,570,210),Panel);
-            Text(x+24,y+18,522,44,"Профиль уже в игре",26,Paper);
-            Text(x+24,y+71,522,36,"При замене предыдущее подключение завершится.",17,Faint);
+            Fill(new Rect(0,0,width,height),EntryPalette.Shade(.55f));
+            Fill(new Rect(x,y,570,210),EntryPalette.Panel);
+            Text(x+24,y+18,522,44,"Профиль уже в игре",26,EntryPalette.Text);
+            Text(x+24,y+71,522,36,"При замене предыдущее подключение завершится.",17,EntryPalette.Secondary);
             if(Button(ReplacementButton(x,y,false),"Отмена"))ResolveReplacement(false);
             else if(Button(ReplacementButton(x,y,true),"Заменить сеанс",true))ResolveReplacement(true);
 

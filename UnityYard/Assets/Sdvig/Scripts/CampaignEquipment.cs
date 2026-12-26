@@ -189,7 +189,7 @@ namespace Sdvig.Yard
                 Fill(point.x-65,point.y-15,130,30,Glass);
                 Text(point.x-60,point.y-15,120,30,otherName,14,Aqua,Mid);
             }
-            Text(355,526,728,33,invalid??"Перетащи вещь   /   ПКМ  Повернуть   /   Колесо  Масштаб",15,invalid==null?Hint:Salmon,Mid);
+            Text(355,526,728,33,invalid??Bindings.Hint("grab")+"  Перетащить   /   "+Bindings.Hint("orbit")+"  Повернуть   /   "+Bindings.Hint("zoomIn")+" и "+Bindings.Hint("zoomOut")+"  Масштаб",15,invalid==null?Hint:Salmon,Mid);
             Fill(327,576,786,170,Dark);
             if(Press(348,595,138,42,"Связи",links,true,16))links=!links;
             if(Press(496,595,112,42,"Ось   "+new[]{"Z","X","Y"}[axis],false,true,16))axis=(axis+1)%3;

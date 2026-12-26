@@ -9,10 +9,10 @@ namespace Sdvig.Yard
     // One listener per running client. Mix preferences belong to that PC, never to the shared world.
     internal sealed partial class YardMix
     {
-        internal enum Bus { Master, Steps, Environment, Effects }
+        internal enum Bus { Master, Steps, Environment, Effects, Music }
         const string Pref="sdvig.audio.";
         readonly bool isolated;
-        readonly int[] values={100,100,100,100};
+        readonly int[] values={100,100,100,100,100};
         internal enum MaterialSound { Fabric, Tools, Glass, Packed, Paper, Case, Open }
         const int Crawling=(int)FloorSound.Grass+1;
         const int HandlingKinds=(int)MaterialSound.Open+1;
@@ -32,6 +32,7 @@ namespace Sdvig.Yard
             return clips;
         }
         public int this[Bus bus]=>values[(int)bus];
+        public float Music=>this[Bus.Music]*.01f;
         public float Effects=>this[Bus.Effects]*.01f;
         public float Steps=>this[Bus.Steps]*.01f*YardFootsteps.Gain;
         public float Environment=>this[Bus.Environment]*.01f;

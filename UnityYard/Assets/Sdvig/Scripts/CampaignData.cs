@@ -82,6 +82,7 @@ namespace Sdvig.Yard
         [Serializable] public class SettlementBriefing { public int job; public string title,text; }
         [Serializable] public class Member
         {
+            public Garment04[] clothes;
             public OfflinePayment[] offlinePayments;
             public DistrictReward[] districtRewards;
             public StashCase[] cases;
@@ -264,13 +265,28 @@ namespace Sdvig.Yard
             public Mark[] beams;
         }
         [Serializable] public class Signal { public string message,tone; public Part part; public int id; }
-        [Serializable] public class Keys { public int zone,seq; public float forward,right,yaw,pitch; public bool fire,run; }
+        [Serializable] public class Keys { public int zone,seq; public float forward,right,yaw,pitch,verticalFov,aspect,viewYaw,viewPitch; public bool fire,run,camera; }
         [Serializable] public class InputPacket { public string type="input"; public Keys input=new Keys(); }
         [Serializable] public class StockKind { public bool quest,benchOnly; public string key,name,hint,area,shape,tint; public int w,h,cap,value,slot,grams,grade,cut,packWidth; }
         [Serializable] public class StoredPiece { public string key; public int integrity,ceiling; }
-        [Serializable] public class Find
+        [Serializable] public class Find : InventoryItem04
+        {
+            // The server permits one nested pack. A finite wire type avoids JsonUtility
+            // walking a recursive schema before it even reads the packet.
+            public InventoryItem04[] children;
+            [NonSerialized] public Find[] content04;
+        }
+        [Serializable] public class InventoryItem04
         {
             public StoredPiece[] stored;
+            public bool known;
+            public int width,height;
+            public string shape;
+            public int dirt,wet,estimate,appearance,estimateMin,estimateMax;
+            public int storageValue;
+            public bool construction,crafting;
+            public string caliber;
+            public string tint;
             public Specs profile;
             public string key;
             public int[] links;
@@ -286,8 +302,34 @@ namespace Sdvig.Yard
         {
             public int gear,backpack,vest,pouch,worn,packed,total,limit,penalty;
         }
+        [Serializable] public class CareEntry04 { public int area,item,before,after; public long tick; public string supply; }
+        [Serializable] public class Patient04 { public int id,state,supplyId; public bool bleeding,canHelp,known; public string name,action,reason; public float duration; public int[] zones; }
+        [Serializable] public class Treatment04 { public int item,area,after; public bool stopsBleeding; public string supply; public float duration; }
+        [Serializable] public class Reserve04 { public int col,row,width,height; public string category; }
+        [Serializable] public class Garment04 { public string key; public int integrity,dirt,wet; }
+        [Serializable] public class GearSlot04 { public string key; public int item; }
+        [Serializable] public class SearchSection04 { public string key,title; public int elapsed,ticks,hidden; public int[] items; }
+        [Serializable] public class Winner04 { public int item,cell; public string name,section; }
+        [Serializable] public class SearchState04
+        {
+            public bool open,lid,taking;
+            public string active,sound;
+            public int soundId;
+            public SearchSection04[] sections;
+            public Winner04[] winners;
+        }
         [Serializable] public class Stock
         {
+            public CareEntry04[] treatmentHistory;
+            public Patient04 partner;
+            public Treatment04[] treatments;
+            public Reserve04[] reserves;
+            public int[] quick,pinned,packRemainder;
+            public int packOccupancy,packPreviewItem;
+            public GearSlot04[] slots;
+            public Find[] carriers,sorted;
+            public Find secureItem;
+            public SearchState04 search;
             public int zone,rev,ver,box,width,height,wearing,vest,loaded,pouch,secured,hidden,risk,loan;
             public int activeSlot;
             public bool standbyLoan;
@@ -298,6 +340,9 @@ namespace Sdvig.Yard
             public int[] equippedLinks,loanLinks;
             public Find[] bag,items,personal,returns;
             public int stashLevel,warehouseLevel;
+            public Storage05 storage;
+            public Find[] commonReturns;
+            public Coop05 coop;
         }
         [Serializable] public class Quotes { public Quote personal,shared; }
         [Serializable] public class Quote

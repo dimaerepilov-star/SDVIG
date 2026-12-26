@@ -24,12 +24,12 @@ public static class Hidden203 {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool CreateProcess(string app,StringBuilder cmd,IntPtr pa,IntPtr ta,bool inherit,int flags,
         IntPtr env,string cwd,ref Startup startup,out Info info);
-    public static Process Start(string exe,string args,string cwd) {
+    public static Process Start(string exe,string args,string cwd,bool renderOnPrivateDesktop=false) {
         string name="Sdvig203_"+Guid.NewGuid().ToString("N");
         IntPtr desk=CreateDesktop(name,IntPtr.Zero,IntPtr.Zero,0,0x01ff,IntPtr.Zero);
         if(desk==IntPtr.Zero)throw new Win32Exception();
         try {
-            var si=new Startup{size=Marshal.SizeOf<Startup>(),desktop=name,flags=1};
+            var si=new Startup{size=Marshal.SizeOf<Startup>(),desktop=name,flags=renderOnPrivateDesktop?0:1};
             Info pi;
             if(!CreateProcess(exe,new StringBuilder("\""+exe+"\" "+args),IntPtr.Zero,IntPtr.Zero,false,
                 0x08000000,IntPtr.Zero,cwd,ref si,out pi))throw new Win32Exception();

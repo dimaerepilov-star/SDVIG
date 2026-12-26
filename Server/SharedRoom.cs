@@ -14,7 +14,18 @@ public sealed class SharedRoom(Session session, int port, int seed, Guid worldId
     WebApplication? guest;
     CancellationTokenSource? lifetime;
     string address = "", invitation = "";
+    string? activeKey;
+    int publicPort;
     bool disposed;
+
+    internal bool Accepts(string key)=>key.Length>0 && key==Volatile.Read(ref activeKey);
+
+    void Issue()
+    {
+        var key=RandomNumberGenerator.GetHexString(32);
+        invitation=ShiftAddress.Invite(address,publicPort,key);
+        Volatile.Write(ref activeKey,key);
+    }
 
     public bool Open => Volatile.Read(ref guest) != null;
 
@@ -38,7 +49,8 @@ public sealed class SharedRoom(Session session, int port, int seed, Guid worldId
             if(disposed) error="Смена завершается.";
             else if(cmd.Text=="open")
             {
-                if(Open) error="Смена уже открыта. Скопируй действующее приглашение.";
+                if(Open && invitation.Length==0)Issue();
+                else if(Open) error="Смена уже открыта. Скопируй действующее приглашение.";
                 else if(cmd.Id<0 || cmd.Id>=routes.Length || routes[cmd.Id].ip!=cmd.Network)
                     error="Сеть изменилась. Выбери её ещё раз.";
                 else
@@ -49,6 +61,11 @@ public sealed class SharedRoom(Session session, int port, int seed, Guid worldId
                         error="Не удалось открыть вход. Проверь подключение к сети и свободен ли порт "+port+".";
                     }
                 }
+            }
+            else if(cmd.Text=="revoke" && Open)
+            {
+                Volatile.Write(ref activeKey,null);
+                invitation="";
             }
             else if(cmd.Text=="close" && Open) await Close();
             return Messages.Pack(new {type="room",routes=routes.Select(r=>new {r.name,r.ip}),seed,address,invitation,error});
@@ -72,7 +89,6 @@ public sealed class SharedRoom(Session session, int port, int seed, Guid worldId
         });
         var app=builder.Build();
         var life=new CancellationTokenSource();
-        var key=RandomNumberGenerator.GetHexString(32);
         var roomStop=life.Token;
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval=TimeSpan.FromSeconds(6),KeepAliveTimeout=TimeSpan.FromSeconds(9) });
         app.Run(async ctx=>
@@ -95,14 +111,14 @@ public sealed class SharedRoom(Session session, int port, int seed, Guid worldId
             { res.StatusCode=403;return; }
             using var socket=await ctx.WebSockets.AcceptWebSocketAsync();
             using var linked=CancellationTokenSource.CreateLinkedTokenSource(roomStop,ctx.RequestAborted);
-            await session.Serve(socket,linked.Token,false,key);
+            await session.Serve(socket,linked.Token,false,Volatile.Read(ref activeKey)??"");
         });
         try
         {
             await app.StartAsync(stop);
-            int publicPort=new Uri(app.Urls.Single()).Port;
+            publicPort=new Uri(app.Urls.Single()).Port;
             address=ip;
-            invitation=ShiftAddress.Invite(ip,publicPort,key);
+            Issue();
             lifetime=life;
             Volatile.Write(ref guest,app);
         }
@@ -119,6 +135,7 @@ public sealed class SharedRoom(Session session, int port, int seed, Guid worldId
     {
         var app=Interlocked.Exchange(ref guest,null);
         if(app==null)return;
+        Volatile.Write(ref activeKey,null);
         address=invitation="";
         await session.EndVisits();
         lifetime!.Cancel();

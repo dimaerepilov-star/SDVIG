@@ -51,6 +51,7 @@ namespace Sdvig.Yard
                 if(value==worker.Visible)return;
                 worker.Visible=value;
                 foreach(var layer in worn.Values)layer.shadowCastingMode=worker.skin.shadowCastingMode;
+                foreach(var layer in layers04.Values)layer.shadowCastingMode=worker.skin.shadowCastingMode;
             }
         }
 

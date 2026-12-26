@@ -25,19 +25,28 @@ internal static class RaidSites
 
     internal static void Resume(World w,Player p,Sector map)
     {
+        var savedExit=Evacuation.At(map,p);
         bool Place(double x,double z,double previous,double support)
         {
             if(x<Physics.Radius || z<Physics.Radius || x>map.Width-Physics.Radius || z>map.Depth-Physics.Radius ||
                 !Physics.Footing(map,x,z,previous,support,p.BodyHeight,out double y,out double perch))return false;
+            // Never introduce a new evacuation on reconnect. Two saved poses
+            // already at the same exit may overlap. Separate them locally and
+            // require an explicit extraction until the player leaves the circle.
+            bool moved=x!=p.X || z!=p.Z;
+            var exit=map.Exits.FirstOrDefault(e=>Math.Abs(y-e.Y)<=.45 && Physics.Distance(x,z,e.X,e.Z)<=e.Radius);
+            if(moved && exit!=null && exit!=savedExit)return false;
             bool Overlaps(double a,double h,double b)=>Math.Abs(h-y-perch)<p.BodyHeight &&
                 Physics.Distance(a,b,x,z)<2*Physics.Radius;
             if(w.Players.Values.Any(q=>q!=p && q.Zone==map.Id && Present(w,q) && Overlaps(q.X,q.Feet,q.Z)) ||
                 map.Targets.Any(t=>t.Hp>0 && t.Rival!=null && Overlaps(t.X,t.Y,t.Z)))return false;
+            p.ConfirmExit=exit!=null && (moved || p.ConfirmExit);
             p.X=x;p.Y=y;p.Z=z;p.Perch=perch;
             return true;
         }
         foreach(var (dx,dz) in NearbyPoints)
-            if(Place(p.X+dx,p.Z+dz,p.Y,p.Perch))return;
+            if((dx==0 && dz==0 || Physics.Wall(map,p.X,p.Feet+Physics.Eye,p.Z,dx,0,dz,1)>=1) &&
+                Place(p.X+dx,p.Z+dz,p.Y,p.Perch))return;
         var (entryX,entryZ)=(map.StartX,map.StartZ);
         if(p.EntryFrom!=0 && Routes.Crossings(map).FirstOrDefault(g=>g.Id==p.EntryFrom) is {} gate)
         {
@@ -85,6 +94,7 @@ internal static class RaidSites
                 if(previous!=null)foreach(int id in previous)w.Maps[id].RefreshPending=true;
                 return;
             }
+            UI05Storage.Close(w);
             // Older saves can have populated districts without any route history.
             foreach(var absent in w.Players.Values)
             {
@@ -116,6 +126,9 @@ internal static class RaidSites
     {
         if(old.Patrols?.FirstOrDefault() is {Errand:not null,Outfitter:{} outfitter})
         {
+            // The final player has left. The supplier now owns the deferred
+            // refresh, so there is no longer a pending player departure.
+            old.RefreshPending=false;
             outfitter.RefreshAfterRun=true;
             return;
         }

@@ -19,11 +19,12 @@ namespace Sdvig.Yard
         readonly AudioClip shower,fan;
         readonly AudioSource drops,vent,gutter;
         readonly Light[] lamps=new Light[5];
-        double offset,clock;
+        double offset,clock,calendarOffset,calendarRate=1;
         bool started;
         float shelter;
         public ShiftCycle Cycle {get;private set;}
         internal bool Synced=>started;
+        internal float EnvironmentVolume=>vent.volume;
         internal double Seconds=>clock;
         internal bool Covered { get; private set; }
         internal double? Preview {get;set;}
@@ -104,10 +105,13 @@ namespace Sdvig.Yard
             clip.SetData(data,0);
             return clip;
         }
-        public void Synchronize(long ticks,int latency)
+        public void Synchronize(long ticks,int latency,double calendarMinutes=0,int dayMinutes=0)
         {
             double seconds=ticks/(double)ShiftCycle.Frequency+Math.Min(500,latency)*.0005;
             offset=seconds-Time.realtimeSinceStartupAsDouble;
+            // Keep contract timers on the original real-time tick scale.
+            calendarRate=dayMinutes>0?ShiftCycle.DayLength/(60d*dayMinutes):1;
+            calendarOffset=dayMinutes>0?calendarMinutes-ticks/(double)ShiftCycle.Frequency*calendarRate:0;
             if(!started || Math.Abs(clock-seconds)>.7)clock=seconds;
             started=true;
         }
@@ -183,7 +187,7 @@ namespace Sdvig.Yard
                 double dt=Time.unscaledDeltaTime;
                 clock+=dt+Math.Max(-dt*.12,Math.Min(dt*.12,target-clock-dt));
             }
-            Cycle=new ShiftCycle(Preview??clock);
+            Cycle=new ShiftCycle(Preview??(calendarOffset+clock*calendarRate));
             bool hide=indoors || site?.id<0;
             Sky(hide?new ShiftCycle(0):Cycle);
             bool underground=site?.region==8;

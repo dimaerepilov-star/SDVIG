@@ -45,6 +45,7 @@ namespace Sdvig.Yard
                     if(testingDone)yield break;
                     yield return ShotCampaign("01-new-world");
                     yield return PressAt(279,106+508);
+                    yield return PressAt(279,106+508);
                 }
                 else
                 {

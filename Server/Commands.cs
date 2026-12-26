@@ -2,7 +2,7 @@ namespace Sdvig;
 
 public record Command(string Type, int Id = 0, int Rev = 0, string Text = "", Part[]? Parts = null, Controls? Input = null,
     bool Take = false, Part? Pointer = null, bool Modern = false, int Line = 0, int Tile = -1, int Gate = 0, Transfer? Stock = null,
-    string? Network = null, string? OperationId = null);
+    string? Network = null, string? OperationId = null, [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] AtlasRequest? Atlas=null);
 
 public sealed record OperationReceipt(string Request,int PlayerId,string Action,long Wallet,long Delta,int Revision,int ItemId);
 
@@ -13,7 +13,18 @@ public static class Commands
 
     public static string? Apply(World w, Player p, Command cmd)
     {
+        if(p.Watching!=0 && cmd is not {Type:"coop",Text:"watch" or "leaveWatch"})return "Наблюдателю доступен только просмотр.";
         string text = cmd.Text?.Trim() ?? "";
+        if(p.NeedsCharacter && cmd.Type!="rename")return "Сначала создайте нового персонажа.";
+        if(cmd.Type=="atlas")return UI06Atlas.Apply(w,p,text,cmd.Atlas);
+        if(w.Rules!=null && !UI06Atlas.Member(p) &&
+            (cmd.Type is "garageFund" or "garageCancel" or "garageFinish" or "expandWarehouse" or "upgrade" or
+                "save" or "removePlan" or "accept" or "driver" || !cmd.Modern && cmd.Type is "edit" or "reset" or "load"))
+            return "Для общего действия вернитесь в состав кампании.";
+        if(cmd.Type=="coop")return UI05Coop.Apply(w,p,cmd);
+        if(cmd.Type?.StartsWith("storage",StringComparison.Ordinal)==true)return UI05Storage.Apply(w,p,cmd);
+        if(cmd.Type=="garageFund" && cmd.Stock?.Code!="rubles" && w.Locker!=null && !UI05Storage.Allowed(w.Locker,p,4))
+            return "Нет права расходовать общие материалы.";
         // Session persists a successful campaign command before returning its receipt.
         if(cmd.Type=="saveWorld")
             return w.Rules!=null && (p.Zone==0 || p.Zone==Yard17.HomeId) ? null : "Сохранить мир можно только на базе.";
@@ -27,7 +38,7 @@ public static class Commands
             w.JoinYard(p);
             return null;
         }
-        if (cmd.Type=="search")return Salvage.Search(w,p,cmd.Id,cmd.Tile);
+        if (cmd.Type=="search")return Salvage.Search(w,p,cmd.Id,cmd.Tile,text);
         if (cmd.Type is "extract" or "heal" or "cancel" or "interact" or "drop" or "drag")
             return FieldActions.Command(w,p,cmd);
         if (p.Zone>0 && (p.Down||p.Action!=null) && cmd.Type is not ("input" or "return"))
@@ -84,7 +95,7 @@ public static class Commands
                 if (!ValidName(text, 16)) return "Имя до 16 символов. Используйте буквы, цифры и пробелы.";
                 if (w.Players.Values.Any(other => other.Id != p.Id && other.Name.Equals(text, StringComparison.OrdinalIgnoreCase)))
                     return "Это имя уже занято.";
-                p.Name = text;
+                p.Name = text;p.NeedsCharacter=false;
                 break;
             case "fit":
                 if (!cmd.Modern) return "Выберите оружейную.";

@@ -131,6 +131,7 @@ public static partial class Factions
             }
             else if(lot.Legacy is {Needs:{} inputs} exchange)
             {
+                if(!UI05Storage.Allowed(w.Locker,p,8))return "Нет права торговли со склада.";
                 if(a.Ver!=w.Locker.Revision)return Stale;
                 var before=w.Locker.Items.ToArray();
                 var output=new Find(w.Locker.Next,exchange.Key,exchange.Qty);

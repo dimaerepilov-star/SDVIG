@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Game,[Parameter(Mandatory)][string]$Output,[string]$ServerPath)
+param([Parameter(Mandatory)][string]$Game,[Parameter(Mandatory)][string]$Output,[string]$ServerPath,[switch]$UI02)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/Hidden203.ps1"
 $Game=(Resolve-Path -LiteralPath $Game).Path
@@ -17,7 +17,10 @@ function Start-InvitationPlayer([string]$Role,[string]$Options) {
     $location=(New-Item -ItemType Directory -Path (Join-Path $Output $Role)).FullName
     $log=Join-Path $location 'client.log'
     $arguments="-batchmode -screen-width 1280 -screen-height 720 -campaignTest invitation204-$Role -invitationDir `"$Output`" $Options -logFile `"$log`""
-    $processes[$Role]=[Hidden203]::Start($player,$arguments,$location)
+    if($UI02){
+        $arguments=$arguments.Replace('-batchmode',"-ui02Pair -force-d3d11 -screen-fullscreen 0 -yardProfileProof ui02 --settings-root `"$location`"")
+    }
+    $processes[$Role]=[Hidden203]::Start($player,$arguments,$location,$UI02.IsPresent)
 }
 function Wait-InvitationStep([string]$Name){
     while(!(Test-Path -LiteralPath (Join-Path $Output $Name))){
